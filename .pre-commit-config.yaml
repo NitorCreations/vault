@@ -8,26 +8,62 @@ repos:
       - id: check-ast
       - id: check-case-conflict
       - id: check-docstring-first
+      - id: check-executables-have-shebangs
       - id: check-json
       - id: check-merge-conflict
+      - id: check-shebang-scripts-are-executable
+      - id: check-symlinks
       - id: check-toml
+      - id: check-vcs-permalinks
+      - id: check-xml
       - id: check-yaml
         args: ["--unsafe"]
       - id: debug-statements
+      - id: destroyed-symlinks
       - id: end-of-file-fixer
       - id: mixed-line-ending
       - id: trailing-whitespace
 
   - repo: local
     hooks:
-      - id: python-ruff
-        name: Python Ruff
-        description: Run Ruff format and lint on files included in the commit.
-        entry: bash -c 'cd python && uv run ruff format && uv run ruff check --fix; cd ../python-pyo3 && uv run ruff format && uv run ruff check --fix'
-        pass_filenames: false
-        types: [file, python]
+      - id: ruff-format
+        name: Python format
+        description: Run ruff format on Python files included in the commit, with the python-pyo3/pyproject.toml settings.
+        entry: uv run --project python-pyo3 --frozen ruff format --force-exclude
+        types_or: [python, pyi]
         language: system
-        files: ^(python|python-pyo3)/
+        files: ^python-pyo3/
+
+      # After ruff format, because both rewrite the same Python files.
+      - id: ruff-check
+        name: Python lint
+        description: Run ruff check with fixes on Python files included in the commit.
+        entry: uv run --project python-pyo3 --frozen ruff check --fix --force-exclude
+        types_or: [python, pyi]
+        language: system
+        files: ^python-pyo3/
+
+      # Runs from python-pyo3 so uv builds the maturin extension into that project's environment.
+      - id: ty-check
+        name: Python typecheck
+        description: Run ty across the python-pyo3 project with its pyproject.toml settings.
+        entry: uv run --directory python-pyo3 --frozen ty check --force-exclude
+        pass_filenames: false
+        files: '^python-pyo3/(.*\.pyi?|pyproject\.toml|uv\.lock)$'
+        language: system
+
+      - id: shfmt
+        name: shfmt
+        description: Format shell scripts with the .editorconfig settings.
+        entry: shfmt -w
+        language: system
+        types: [shell]
+
+      - id: shellcheck
+        name: ShellCheck
+        entry: shellcheck -x
+        language: system
+        types: [shell]
 
       - id: rust-fmt
         name: rust format

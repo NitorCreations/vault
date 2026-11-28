@@ -60,7 +60,7 @@ The current scripts and workflows are authoritative if this checklist becomes st
    `rust/build.sh` and `go/build.sh` replace the local `rust/vault` and `go/vault` binaries,
    and `go/build.sh` rewrites `go/cli/version.go`,
    so do not use `go/build.sh` in check-only mode.
-   The pre-commit hooks for Python, Rust formatting, and Go formatting autofix.
+   The pre-commit hooks for Python, Rust formatting, Go formatting, and shell formatting autofix.
 
 ## Formatting and shared tooling
 

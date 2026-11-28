@@ -149,5 +149,6 @@ They use the scripts in `tests/` with the built Python, Go, Rust, and Node.js CL
 - Format Go with `gofmt -s`.
 - Shell scripts start with `set -eo pipefail` and source `common.sh` for shared helpers and `BASH_PLATFORM`.
 - Keep Markdown and comments in semantic line breaks.
-- Hooks run with [prek](https://prek.j178.dev) or pre-commit from `.pre-commit-config.yaml`.
+- Hooks run with [prek](https://prek.j178.dev) or pre-commit from `.pre-commit-config.yaml`:
+  generic file checks, ruff and ty for `python-pyo3/`, cargo fmt and clippy, gofmt, shfmt, and ShellCheck.
 - Always pass `--locked` to `cargo install`, including in setup instructions and error messages.
