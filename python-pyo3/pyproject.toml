@@ -60,10 +60,6 @@ python-packages = ["n_vault"]
 python-source = "python"
 strip = true
 
-[tool.pyright]
-venvPath = "."
-venv = ".venv"
-
 [tool.ruff]
 # https://docs.astral.sh/ruff/configuration/
 include = ["*.py", "*.pyi", "**/pyproject.toml"]
