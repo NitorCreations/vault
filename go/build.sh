@@ -3,6 +3,7 @@ set -eo pipefail
 
 # Import common functions
 DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+# shellcheck source-path=SCRIPTDIR
 # shellcheck source=../common.sh
 source "$DIR/../common.sh"
 
@@ -31,7 +32,7 @@ init_options() {
   done
 
   # Get absolute path to repo root
-  REPO_ROOT=$(git rev-parse --show-toplevel || (cd "$(dirname "../${BASH_SOURCE[0]}")" && pwd))
+  REPO_ROOT=$(git rev-parse --show-toplevel || (cd "$(dirname "../${BASH_SOURCE[0]}")" && pwd) )
   PROJECT_PATH="$REPO_ROOT/go"
 
   if [ "$BASH_PLATFORM" = windows ]; then
