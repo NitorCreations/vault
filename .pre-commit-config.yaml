@@ -77,7 +77,7 @@ repos:
       - id: rust-clippy
         name: rust lint
         description: Run cargo clippy on files included in the commit. clippy should be installed before-hand.
-        entry: bash -c 'cd rust && cargo clippy; cd ../python-pyo3 && cargo clippy'
+        entry: bash -c 'cd rust && cargo clippy -- -Dwarnings && cd ../python-pyo3 && cargo clippy -- -Dwarnings'
         pass_filenames: false
         types: [file, rust]
         language: system
