@@ -314,12 +314,12 @@ impl Vault {
 
     /// Store encrypted data with given key name in S3
     pub async fn store(&self, name: &str, data: &[u8]) -> Result<(), VaultError> {
+        let key = &self.full_key_name(name);
         let EncryptedData {
             data_key,
             value: EncryptedValue { ciphertext, meta },
-        } = self.encrypt(data).await?;
+        } = self.encrypt(key, data).await?;
 
-        let key = &self.full_key_name(name);
         let keys = S3DataKeys::new(key);
 
         let put_cipher = self.put_s3_object(keys.cipher, ByteStream::from(ciphertext));
@@ -379,7 +379,7 @@ impl Vault {
 
         match tokio::try_join!(cipher_text, meta_add) {
             Ok((cipher_text, meta_add)) => {
-                self.lookup_aesgcm_data(&data_key, &cipher_text, &meta_add)
+                self.lookup_aesgcm_data(key, &data_key, &cipher_text, &meta_add)
                     .await
             }
             Err(err) => {
@@ -394,15 +394,17 @@ impl Vault {
         }
     }
 
-    /// Decrypt the data key with KMS and use it to decrypt the AES-GCM ciphertext.
+    /// Decrypt the data key with KMS and use it to decrypt the AES-GCM ciphertext
+    /// of the secret with the given full name.
     async fn lookup_aesgcm_data(
         &self,
+        full_name: &str,
         data_key: &[u8],
         cipher_text: &[u8],
         meta: &[u8],
     ) -> Result<Value, VaultError> {
         let plaintext_key = self.direct_decrypt(data_key).await?;
-        crypto::decrypt(&plaintext_key, cipher_text, meta)
+        crypto::decrypt(&plaintext_key, cipher_text, meta, full_name)
     }
 
     /// Decrypt data with KMS.
@@ -480,8 +482,9 @@ impl Vault {
         Ok(body.to_vec())
     }
 
-    /// Generate a new KMS data key and encrypt the data with it.
-    async fn encrypt(&self, data: &[u8]) -> Result<EncryptedData, VaultError> {
+    /// Generate a new KMS data key and encrypt the data with it,
+    /// recording the full secret name in the metadata.
+    async fn encrypt(&self, full_name: &str, data: &[u8]) -> Result<EncryptedData, VaultError> {
         let key = self
             .cloudformation_params
             .key_arn
@@ -500,7 +503,7 @@ impl Vault {
             .plaintext()
             .ok_or(VaultError::KmsDataKeyPlainTextMissingError)?;
 
-        let value = crypto::encrypt(plaintext.as_ref(), crypto::random_nonce(), data)?;
+        let value = crypto::encrypt(plaintext.as_ref(), crypto::random_nonce(), full_name, data)?;
 
         let data_key = key_dict
             .ciphertext_blob()

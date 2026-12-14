@@ -84,6 +84,10 @@ pub enum VaultError {
     S3NoContentsError,
     #[error("Failed getting region")]
     NoRegionError,
+    #[error("Unsupported encryption algorithm in secret metadata: '{algorithm}'")]
+    UnsupportedAlgorithmError { algorithm: String },
+    #[error("Secret metadata belongs to secret '{found}', expected '{expected}'")]
+    SecretNameMismatchError { expected: String, found: String },
     #[error("Nonce in secret metadata has {length} bytes, expected 12")]
     InvalidMetaNonceLengthError { length: usize },
     #[error("Failed parsing Nonce from base64")]

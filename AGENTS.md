@@ -77,8 +77,19 @@ Each secret `<name>` is stored in the vault S3 bucket as three objects:
 - `<name>.meta`: JSON metadata such as `{"alg": "AESGCM", "nonce": "<base64>"}`,
   used as the AES-GCM additional authenticated data.
 
+The Rust and Python clients also write an optional third field `name`,
+the full secret name including the prefix, as in `{"alg":"AESGCM","nonce":"<base64>","name":"<name>"}`.
+They reject an `alg` other than `AESGCM` and a `name` that differs from the secret being read,
+so a stored value only decrypts under its own name.
+A missing `name` is accepted, so secrets written without it stay readable.
+The Go, Node.js, and Java clients do not write `name`.
+They parse only `nonce` from the metadata and authenticate its raw bytes,
+so they read secrets that carry the field.
+Every reader must authenticate the raw metadata bytes as stored, never a re-serialized copy.
+
 The Rust implementation of this encryption is `rust/src/crypto.rs`,
-which a known-answer test pins to a ciphertext computed with the Python `cryptography` package.
+which known-answer tests pin to ciphertexts computed with the Python `cryptography` package,
+for metadata both with and without the `name` field.
 
 The Rust, Go, and Node.js clients list secrets by their `.aesgcm.encrypted` objects,
 and the Java clients by their `.key` objects.
