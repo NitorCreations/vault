@@ -398,9 +398,17 @@ impl Vault {
     }
 
     /// Decrypt data with KMS.
+    ///
+    /// When the vault key ARN is known, it is passed as the KMS key ID,
+    /// so KMS only decrypts data that was encrypted under the vault key.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the KMS request fails or the response has no plaintext.
     pub async fn direct_decrypt(&self, encrypted_data: &[u8]) -> Result<Vec<u8>, VaultError> {
         self.kms
             .decrypt()
+            .set_key_id(self.cloudformation_params.key_arn.clone())
             .ciphertext_blob(Blob::new(encrypted_data))
             .send()
             .await?
@@ -530,5 +538,98 @@ impl fmt::Display for Vault {
             write!(f, "\nprefix: {}", self.prefix)?;
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod test_vault_kms {
+    use aws_config::{BehaviorVersion, SdkConfig};
+    use aws_sdk_kms::config::{Credentials, HttpClient, SharedCredentialsProvider};
+    use aws_smithy_http_client::test_util::capture_request;
+
+    use super::*;
+
+    /// Region for the test clients.
+    const TEST_REGION: &str = "eu-west-1";
+    /// Vault KMS key ARN used in the tests.
+    const TEST_KEY_ARN: &str =
+        "arn:aws:kms:eu-west-1:123456789012:key/00000000-0000-0000-0000-000000000000";
+    /// Vault bucket name used in the tests.
+    const TEST_BUCKET: &str = "vault-test-bucket";
+    /// Vault stack name used in the tests.
+    const TEST_STACK: &str = "vault";
+
+    /// Build a `Vault` whose AWS clients send every request to the given HTTP client.
+    ///
+    /// The clients use a fixed region and static fake credentials,
+    /// so the tests neither read real credentials nor reach the network.
+    pub(super) fn test_vault(
+        http_client: impl HttpClient + 'static,
+        cloudformation_params: CloudFormationParams,
+    ) -> Vault {
+        let region = Region::new(TEST_REGION);
+        let credentials =
+            Credentials::new("AKIDEXAMPLE", "test-secret-key", None, None, "vault-test");
+        let config = SdkConfig::builder()
+            .region(region.clone())
+            .credentials_provider(SharedCredentialsProvider::new(credentials))
+            .behavior_version(BehaviorVersion::latest())
+            .http_client(http_client)
+            .build();
+        Vault {
+            region,
+            prefix: String::new(),
+            cloudformation_params,
+            cf: CloudFormationClient::new(&config),
+            kms: KmsClient::new(&config),
+            s3: S3Client::new(&config),
+        }
+    }
+
+    /// Return the `KeyId` field of a KMS request JSON body.
+    fn key_id_from_body(body: &[u8]) -> Option<String> {
+        let json: serde_json::Value =
+            serde_json::from_slice(body).expect("request body should be JSON");
+        json.get("KeyId")
+            .and_then(serde_json::Value::as_str)
+            .map(ToOwned::to_owned)
+    }
+
+    #[tokio::test]
+    async fn direct_decrypt_sends_vault_key_id() {
+        let (http_client, request) = capture_request(None);
+        let params = CloudFormationParams::new(
+            TEST_BUCKET.to_string(),
+            Some(TEST_KEY_ARN.to_string()),
+            TEST_STACK.to_string(),
+        );
+        let vault = test_vault(http_client, params);
+
+        // The captured response is an empty 200, so the call itself fails after sending the request.
+        let _ = vault.direct_decrypt(b"encrypted data key").await;
+
+        let request = request.expect_request();
+        let body = request
+            .body()
+            .bytes()
+            .expect("request body should be in memory");
+        assert_eq!(key_id_from_body(body).as_deref(), Some(TEST_KEY_ARN));
+    }
+
+    #[tokio::test]
+    async fn direct_decrypt_without_key_arn_sends_no_key_id() {
+        let (http_client, request) = capture_request(None);
+        let params =
+            CloudFormationParams::new(TEST_BUCKET.to_string(), None, TEST_STACK.to_string());
+        let vault = test_vault(http_client, params);
+
+        let _ = vault.direct_decrypt(b"encrypted data key").await;
+
+        let request = request.expect_request();
+        let body = request
+            .body()
+            .bytes()
+            .expect("request body should be in memory");
+        assert_eq!(key_id_from_body(body), None);
     }
 }
