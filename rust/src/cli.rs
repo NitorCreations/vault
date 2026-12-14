@@ -11,7 +11,7 @@ use clap_complete::Shell;
 use colored::Colorize;
 use tokio::time::Duration;
 
-use crate::{CreateStackResult, UpdateStackResult, Value, Vault, cloudformation};
+use crate::{CreateStackResult, UpdateStackResult, Value, Vault, cloudformation, template};
 
 static WAIT_ANIMATION_DURATION: Duration = Duration::from_millis(500);
 static QUIET_WAIT_DURATION: Duration = Duration::from_secs(1);
@@ -77,7 +77,6 @@ pub async fn update_vault_stack(vault: &Vault, quiet: bool) -> Result<()> {
                 println!("{}", "Vault stack is up to date:".bold());
                 println!("{data}");
             }
-            Ok(())
         }
         UpdateStackResult::Updated {
             stack_id,
@@ -92,9 +91,13 @@ pub async fn update_vault_stack(vault: &Vault, quiet: bool) -> Result<()> {
                 );
                 println!("{stack_id}");
             }
-            wait_for_stack_update_to_finish(vault, quiet).await
+            wait_for_stack_update_to_finish(vault, quiet).await?;
+            if !quiet {
+                print_decrypter_log_group_info(&vault.cloudformation_params.stack_name);
+            }
         }
     }
+    Ok(())
 }
 
 /// Store a key-value pair.
@@ -447,6 +450,18 @@ async fn wait_for_stack_update_to_finish(vault: &Vault, quiet: bool) -> Result<(
         }
     }
     Ok(())
+}
+
+/// Print the decrypter Lambda log group name and the default log group that the stack does not use.
+fn print_decrypter_log_group_info(stack_name: &str) {
+    println!(
+        "Decrypter Lambda log group: {}",
+        template::decrypter_log_group_name(stack_name)
+    );
+    println!(
+        "The stack does not use the default log group {}, which can be deleted if it exists.",
+        template::default_decrypter_log_group_name(stack_name)
+    );
 }
 
 /// Generate a shell completion script for the given shell.
