@@ -1,7 +1,7 @@
 ---
 name: code-review
 description: Review Nitor Vault correctness, safety, architecture, and tests, optionally limited to a subproject.
-argument-hint: "[all|rust|python-pyo3|go|java|java-2|java-cli|nodejs|tests] [changes|base=<ref>] [focus]"
+argument-hint: "[all|rust|python|go|java|java-2|java-cli|nodejs|tests] [changes|base=<ref>] [focus]"
 ---
 
 # Review the project
@@ -20,7 +20,7 @@ Accept these scope selectors, case-insensitively:
 
 - `all`, or no selector: the entire repository.
 - `rust`: `rust/` and the root Cargo workspace.
-- `python-pyo3`: `python-pyo3/`, both the PyO3 extension crate and the Python package.
+- `python`: `python/`, both the PyO3 extension crate and the Python package.
 - `go`: `go/`.
 - `java`, `java-2`, or `java-cli`: that Maven module.
 - `nodejs`: `nodejs/`.
@@ -47,7 +47,7 @@ Do not interpolate arbitrary command arguments into shell commands.
 
 1. Read root `AGENTS.md`, `README.md`, and record `git status --short`.
 2. Read the READMEs, nested `AGENTS.md` files, and rules for the selected scopes:
-   - The client's `README.md` and manifest (`rust/Cargo.toml`, `python-pyo3/pyproject.toml`, `go/go.mod`,
+   - The client's `README.md` and manifest (`rust/Cargo.toml`, `python/pyproject.toml`, `go/go.mod`,
      the module `pom.xml`, or `nodejs/package.json`).
    - The other clients' code for the same operation when judging data format compatibility.
    - Applicable `.agents/rules/` files (`code-organization.md`, `comments.md`).
@@ -86,8 +86,8 @@ Do not invoke specialized Bugbot or security-review agents unless the user expli
   region and profile resolution, and partial failures when storing or deleting the three objects of a secret.
 - **CLI contract**: flags, aliases, environment variables, exit codes, and quiet output must stay compatible
   with the integration scripts in `tests/` and the other clients' CLIs.
-- **Python bindings**: the PyO3 module in `python-pyo3/src/lib.rs`, the type stubs in
-  `python-pyo3/python/n_vault/nitor_vault_rs.pyi`, and the `Vault` wrapper must stay in sync.
+- **Python bindings**: the PyO3 module in `python/src/lib.rs`, the type stubs in
+  `python/n_vault/nitor_vault_rs.pyi`, and the `Vault` wrapper must stay in sync.
 - **Error handling in production code**: no `unwrap`, `expect`, indexing, unchecked arithmetic, panics,
   or unchecked exceptions on user input, stored objects, or AWS responses.
   Stored metadata and ciphertext come from a shared bucket, so malformed objects must surface as errors.

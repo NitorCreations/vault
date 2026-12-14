@@ -1,7 +1,7 @@
 ---
 name: all-checks
 description: Run the complete applicable Nitor Vault verification suite, fix issues, and report remaining coverage gaps.
-argument-hint: "[all|rust|python-pyo3|go|java|java-2|java-cli|nodejs|tests] [check-only] [mutants] [integration] [additional instructions]"
+argument-hint: "[all|rust|python|go|java|java-2|java-cli|nodejs|tests] [check-only] [mutants] [integration] [additional instructions]"
 ---
 
 # Run all checks
@@ -22,8 +22,8 @@ Accept these scope selectors, case-insensitively:
 
 - `all`, or no scope: every client, the shell scripts, and the workflows.
 - `rust`: `rust/`, the root Cargo workspace, and the separate `fuzz/` workspace.
-  Changes to `rust/` also check `python-pyo3/`, which builds on the Rust library.
-- `python-pyo3`: `python-pyo3/`, both its Rust extension crate and its Python package.
+  Changes to `rust/` also check `python/`, which builds on the Rust library.
+- `python`: `python/`, both its Rust extension crate and its Python package.
 - `go`: `go/`.
 - `java`, `java-2`, `java-cli`: the Maven module of that name, built through the root `pom.xml`.
   Changes to `java/` also check `java-cli/`, which depends on it.
@@ -78,7 +78,7 @@ Run from the repository root, scoped to the selected area:
   In fix mode, run `prek run --all-files` (or `pre-commit run --all-files`) as a final check
   and review any hook edits before finishing.
 
-## Rust (`rust/` and the `python-pyo3/` crate)
+## Rust (`rust/` and the `python/` crate)
 
 Run from the repository root:
 
@@ -86,7 +86,7 @@ Run from the repository root:
 2. `cargo clippy --workspace --all-targets --locked -- -Dwarnings`.
 3. `cargo build --locked --workspace`.
 4. `cargo test --locked --workspace`, which includes the property tests in `rust/tests/vault_property_tests.rs`.
-   If the `python-pyo3` crate cannot link its tests on this host, run `cargo test --locked -p nitor-vault`
+   If the `python` crate cannot link its tests on this host, run `cargo test --locked -p nitor-vault`
    and report the workspace test run as blocked.
 5. In `fuzz/`: `cargo fmt --check` (or `cargo fmt` when fixing), then `./fuzz.sh` from the repository root.
    The script builds and runs every target for 30 seconds,
@@ -95,9 +95,9 @@ Run from the repository root:
    A crash leaves its input in `fuzz/artifacts/<target>/`.
    Turn it into a unit test before fixing it.
 
-## Python (`python-pyo3/`)
+## Python (`python/`)
 
-Run from `python-pyo3/`:
+Run from `python/`:
 
 1. `uv sync --all-extras --frozen`.
 2. `uv run --frozen ruff format --check .` (or `uv run --frozen ruff format .` when fixing).

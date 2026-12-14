@@ -1,10 +1,10 @@
 ---
 description: Commenting and documentation conventions for Nitor Vault sources, scripts, and docs
 trigger: glob
-globs: rust/**, python-pyo3/**, go/**, java/**, java-2/**, java-cli/**, nodejs/**, tests/**, fuzz/**, *.sh, *.md
+globs: rust/**, python/**, go/**, java/**, java-2/**, java-cli/**, nodejs/**, tests/**, fuzz/**, *.sh, *.md
 paths:
   - "rust/**"
-  - "python-pyo3/**"
+  - "python/**"
   - "go/**"
   - "java/**"
   - "java-2/**"

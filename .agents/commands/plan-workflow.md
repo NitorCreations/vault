@@ -26,7 +26,7 @@ If the arguments line still shows a literal `$ARGUMENTS` placeholder, use the te
 - All clients must stay interoperable: a secret stored by one client must be readable by every other client.
   When a task changes the stored data format, the encryption, the CloudFormation stack outputs,
   or CLI flags used by `tests/`, plan the change for every client that implements that part:
-  `rust` (and through it `python-pyo3`), `go`, `nodejs`, `java`, and `java-2`.
+  `rust` (and through it `python`), `go`, `nodejs`, `java`, and `java-2`.
 - For such a change, plan a compatibility check that data written by each changed client
   is read correctly by the unchanged and older clients, and that existing secrets stay readable.
   Extend `tests/` and `.github/workflows/integration.yml` when the integration tests do not cover the change.
@@ -41,7 +41,7 @@ If the arguments line still shows a literal `$ARGUMENTS` placeholder, use the te
 - Structure each subitem or task as one or more logical, self-contained commits.
 - Follow `.agents/rules/commit-messages.md` and `.agents/commands/commit.md` for commit splitting and message format.
 - Use the area prefix when appropriate,
-  such as `rust:`, `python-pyo3:`, `go:`, `java:`, `nodejs:`, `tests:`, `docs:`, `ci:`, or `build:`,
+  such as `rust:`, `python:`, `go:`, `java:`, `nodejs:`, `tests:`, `docs:`, `ci:`, or `build:`,
   and never use `feat:` or `chore:`.
 - Include a concise commit body explaining what changed and why.
 - Stage with explicit paths, and do not amend existing commits or push changes unless explicitly asked.
@@ -66,7 +66,7 @@ If the arguments line still shows a literal `$ARGUMENTS` placeholder, use the te
 - Require lightweight, targeted checks and tests for each task and commit
   rather than deferring all validation to the end.
 - Prefer fast scoped checks for the affected area,
-  such as `cargo test -p nitor-vault`, `uv run ruff check .` and `uv run ty check` in `python-pyo3/`,
+  such as `cargo test -p nitor-vault`, `uv run ruff check .` and `uv run ty check` in `python/`,
   `go build ./...` in `go/`, `pnpm build` in `nodejs/`, or `mvn -B verify -pl <module> -am`.
 - Require running the repository pre-commit hooks (`prek` or `pre-commit`, configured in `.pre-commit-config.yaml`)
   for each commit.

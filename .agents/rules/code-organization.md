@@ -1,10 +1,10 @@
 ---
 description: Code organization, module boundaries, and file structure for Nitor Vault
 trigger: glob
-globs: rust/**, python-pyo3/**, go/**, java/**, java-2/**, java-cli/**, nodejs/**, tests/**, fuzz/**, *.sh
+globs: rust/**, python/**, go/**, java/**, java-2/**, java-cli/**, nodejs/**, tests/**, fuzz/**, *.sh
 paths:
   - "rust/**"
-  - "python-pyo3/**"
+  - "python/**"
   - "go/**"
   - "java/**"
   - "java-2/**"
@@ -35,8 +35,8 @@ Regenerate them with the repository scripts and package managers instead.
 - Keep logic that needs no AWS call, such as the AES-GCM encryption and metadata in `src/crypto.rs`,
   object names, and value handling, in pure functions separate from the `Vault` methods that do the I/O,
   so unit tests, property tests, fuzz targets, and mutation testing can reach it.
-- `python-pyo3/src/lib.rs` only exposes the Rust library to Python.
-  Keep vault logic in `rust/`, and keep the Python CLI and `Vault` wrapper in `python-pyo3/python/n_vault/`
+- `python/src/lib.rs` only exposes the Rust library to Python.
+  Keep vault logic in `rust/`, and keep the Python CLI and `Vault` wrapper in `python/n_vault/`
   in sync with the exported functions and the `nitor_vault_rs.pyi` stubs.
 - `go/nvault/` holds the Go vault client and `go/cli/` the Go CLI.
 - `java/` and `java-2/` are independent libraries for the AWS SDK for Java v1 and v2,
@@ -97,7 +97,7 @@ Declaration sorting is subordinate to correctness and lifetime or initialization
 
 ## Other languages
 
-- Python (`python-pyo3/`): Python 3.9+ managed with uv and built with maturin,
+- Python (`python/`): Python 3.9+ managed with uv and built with maturin,
   formatted and linted with ruff (line length 120), and type-checked with ty.
 - Go (`go/`): format with `gofmt -s`.
 - Java (`java/`, `java-2/`, `java-cli/`): Maven modules under the root `pom.xml`, targeting Java 8,

@@ -16,10 +16,10 @@ A named dependency with a version such as `1.2.0` or `v1.2.0` selects that relea
 A named dependency without a version selects its latest release.
 `check-only` reports the available updates, the breaking changes, and the code they touch, without editing anything.
 
-- Rust: `rust/Cargo.toml`, `python-pyo3/Cargo.toml`, and the workspace `Cargo.lock` at the repository root,
+- Rust: `rust/Cargo.toml`, `python/Cargo.toml`, and the workspace `Cargo.lock` at the repository root,
   plus `rust-version` in the root `Cargo.toml` when a dependency raises the minimum toolchain.
   The `aws-sdk-*` crates and `aws-config` are released together and should move together.
-- Python: `python-pyo3/pyproject.toml` and `python-pyo3/uv.lock`,
+- Python: `python/pyproject.toml` and `python/uv.lock`,
   including the maturin version, which `.github/workflows/python-wheel.yml` and `integration.yml` also pin.
 - Go: `go/go.mod` and `go/go.sum`.
 - Node.js: `nodejs/package.json` and `nodejs/pnpm-lock.yaml`.
@@ -53,7 +53,7 @@ so check for open Dependabot pull requests that already cover the requested upda
    Keep the `pyo3` version compatible with the maturin version used for the wheels.
    The `fuzz/` crate is a separate workspace: run `cargo upgrade -i` and `cargo update` there as well,
    and check that `cargo +nightly fuzz build` still works.
-2. Python: in `python-pyo3/`, run `uv lock --upgrade` (or `uv lock --upgrade-package <name>`),
+2. Python: in `python/`, run `uv lock --upgrade` (or `uv lock --upgrade-package <name>`),
    then `uv sync --all-extras`.
 3. Go: in `go/`, run `go get -u ./...` (or `go get <module>@<version>`), then `go mod tidy` and `go mod verify`.
 4. Node.js: in `nodejs/`, run `pnpm update --latest` (or `pnpm update <name>@<version>`).
@@ -64,7 +64,7 @@ list every dependency that changed version, and flag any major bump for review.
 
 ## Adapt the code
 
-1. Build everything the update touches (`cargo build --workspace`, `uv run maturin develop` in `python-pyo3/`,
+1. Build everything the update touches (`cargo build --workspace`, `uv run maturin develop` in `python/`,
    `go build ./...`, `pnpm build`, or `mvn -B verify`).
    Fix each compile error at its cause, following the migration advice in the release notes.
 2. Search the code for every API that the notes list as changed, removed, or renamed,
