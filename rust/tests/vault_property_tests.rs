@@ -225,7 +225,7 @@ proptest! {
     #[test]
     fn utf8_is_never_base64_encoded(text in any::<String>()) {
         let encoded = Value::Utf8(text.clone()).encode_base64();
-        prop_assert!(matches!(encoded, Value::Utf8(encoded_text) if encoded_text == text));
+        prop_assert!(matches!(&encoded, Value::Utf8(encoded_text) if *encoded_text == text));
     }
 
     #[test]

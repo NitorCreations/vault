@@ -14,6 +14,7 @@ use aws_sdk_s3::operation::put_object::PutObjectOutput;
 use aws_sdk_s3::primitives::ByteStream;
 use aws_sdk_s3::types::Delete;
 use aws_sdk_sts::Client as stsClient;
+use zeroize::Zeroizing;
 
 use crate::cloudformation::{CloudFormationParams, CloudFormationStackData};
 use crate::crypto::EncryptedValue;
@@ -406,6 +407,8 @@ impl Vault {
 
     /// Decrypt the data key with KMS and use it to decrypt the AES-GCM ciphertext
     /// of the secret with the given full name.
+    ///
+    /// The plaintext data key is wiped when it is dropped.
     async fn lookup_aesgcm_data(
         &self,
         full_name: &str,
@@ -413,7 +416,7 @@ impl Vault {
         cipher_text: &[u8],
         meta: &[u8],
     ) -> Result<Value, VaultError> {
-        let plaintext_key = self.direct_decrypt(data_key).await?;
+        let plaintext_key = Zeroizing::new(self.direct_decrypt(data_key).await?);
         crypto::decrypt(&plaintext_key, cipher_text, meta, full_name)
     }
 
@@ -421,6 +424,8 @@ impl Vault {
     ///
     /// When the vault key ARN is known, it is passed as the KMS key ID,
     /// so KMS only decrypts data that was encrypted under the vault key.
+    /// The plaintext is moved out of the KMS response without a copy,
+    /// so the caller is responsible for wiping it.
     ///
     /// # Errors
     ///
@@ -432,8 +437,8 @@ impl Vault {
             .ciphertext_blob(Blob::new(encrypted_data))
             .send()
             .await?
-            .plaintext()
-            .map(|blob| blob.to_owned().into_inner())
+            .plaintext
+            .map(Blob::into_inner)
             .ok_or(VaultError::KmsDataKeyPlainTextMissingError)
     }
 
@@ -494,6 +499,9 @@ impl Vault {
 
     /// Generate a new KMS data key and encrypt the data with it,
     /// recording the full secret name in the metadata.
+    ///
+    /// The plaintext data key is moved out of the KMS response and wiped when it is dropped.
+    /// This is best effort, since copies made inside the AWS SDK are not wiped.
     async fn encrypt(&self, full_name: &str, data: &[u8]) -> Result<EncryptedData, VaultError> {
         let key = self
             .cloudformation_params
@@ -501,7 +509,7 @@ impl Vault {
             .clone()
             .ok_or(VaultError::KeyArnMissingError)?;
 
-        let key_dict = self
+        let mut key_dict = self
             .kms
             .generate_data_key()
             .key_id(key)
@@ -509,11 +517,15 @@ impl Vault {
             .send()
             .await?;
 
-        let plaintext = key_dict
-            .plaintext()
-            .ok_or(VaultError::KmsDataKeyPlainTextMissingError)?;
+        let plaintext = Zeroizing::new(
+            key_dict
+                .plaintext
+                .take()
+                .ok_or(VaultError::KmsDataKeyPlainTextMissingError)?
+                .into_inner(),
+        );
 
-        let value = crypto::encrypt(plaintext.as_ref(), crypto::random_nonce(), full_name, data)?;
+        let value = crypto::encrypt(&plaintext, crypto::random_nonce(), full_name, data)?;
 
         let data_key = key_dict
             .ciphertext_blob()

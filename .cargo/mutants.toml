@@ -30,4 +30,7 @@ exclude_re = [
   "\\b(get_stack_data|describe_stack|list_stacks)\\b",
   "Value::output_to_stdout",
   "Value::from_stdin",
+  # Wiping the buffer on drop is only observable by reading freed memory,
+  # which needs unsafe code that the workspace forbids.
+  "<impl Drop for Value>::drop",
 ]
