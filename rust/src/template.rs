@@ -4,7 +4,13 @@
 use std::sync::LazyLock;
 
 /// Cloudformation stack version.
-pub const VAULT_STACK_VERSION: u32 = 27;
+pub const VAULT_STACK_VERSION: u32 = 28;
+
+/// `Fn::Sub` template for the name of the decrypter Lambda log group.
+///
+/// The name differs from the default Lambda log group `/aws/lambda/<function>`,
+/// so the stack can create it even when the default group already exists.
+const DECRYPTER_LOG_GROUP_NAME_TEMPLATE: &str = "/vault/${AWS::StackName}/decrypter";
 
 /// Return Cloudformation stack template JSON.
 ///
@@ -12,6 +18,16 @@ pub const VAULT_STACK_VERSION: u32 = 27;
 #[inline]
 pub fn template() -> &'static str {
     &TEMPLATE_STRING
+}
+
+/// Return the name of the decrypter Lambda log group for the given stack.
+pub fn decrypter_log_group_name(stack_name: &str) -> String {
+    DECRYPTER_LOG_GROUP_NAME_TEMPLATE.replace("${AWS::StackName}", stack_name)
+}
+
+/// Return the name of the default Lambda log group of the decrypter function for the given stack.
+pub fn default_decrypter_log_group_name(stack_name: &str) -> String {
+    format!("/aws/lambda/{stack_name}-decrypter")
 }
 
 static TEMPLATE_STRING: LazyLock<String> = LazyLock::new(|| {
@@ -318,6 +334,15 @@ static TEMPLATE_STRING: LazyLock<String> = LazyLock::new(|| {
         ]
       }
     },
+    "lambdaDecrypterLogGroup": {
+      "Type": "AWS::Logs::LogGroup",
+      "Properties": {
+        "LogGroupName": {
+          "Fn::Sub": "{DECRYPTER_LOG_GROUP_NAME_TEMPLATE}"
+        },
+        "RetentionInDays": 30
+      }
+    },
     "lambdaDecrypter": {
       "Type": "AWS::Lambda::Function",
       "Properties": {
@@ -337,33 +362,51 @@ static TEMPLATE_STRING: LazyLock<String> = LazyLock::new(|| {
         "FunctionName": {
           "Fn::Sub": "${AWS::StackName}-decrypter"
         },
+        "LoggingConfig": {
+          "LogGroup": {
+            "Ref": "lambdaDecrypterLogGroup"
+          }
+        },
         "Code": {
           "ZipFile": {
             "Fn::Join": [
               "\n",
               [
                 "import base64",
-                "import boto3",
-                "import cfnresponse",
+                "import json",
                 "import logging",
+                "import urllib.request",
+                "import boto3",
                 "log = logging.getLogger()",
                 "log.setLevel(logging.INFO)",
                 "kms = boto3.client('kms')",
                 "SUCCESS = 'SUCCESS'",
                 "FAILED = 'FAILED'",
+                "def send_response(event, status, reason, data):",
+                "    body = json.dumps({",
+                "        'Status': status,",
+                "        'Reason': reason,",
+                "        'PhysicalResourceId': event.get('LogicalResourceId'),",
+                "        'StackId': event.get('StackId'),",
+                "        'RequestId': event.get('RequestId'),",
+                "        'LogicalResourceId': event.get('LogicalResourceId'),",
+                "        'NoEcho': True,",
+                "        'Data': data,",
+                "    }).encode('utf-8')",
+                "    headers = {'Content-Type': '', 'Content-Length': str(len(body))}",
+                "    request = urllib.request.Request(event['ResponseURL'], data=body, headers=headers, method='PUT')",
+                "    with urllib.request.urlopen(request, timeout=60) as response:",
+                "        response.read()",
                 "def handler(event, context):",
-                "    ciphertext = event['ResourceProperties']['Ciphertext']",
-                "    resource_id = event.get('LogicalResourceId')",
-                "    response_data = {}",
                 "    try:",
-                "        response_data['Plaintext'] = kms.decrypt(CiphertextBlob=base64.b64decode(ciphertext)).get('Plaintext').decode()",
-                "        log.info('Decrypt successful!')",
-                "        cfnresponse.send(event, context, SUCCESS, response_data, resource_id)",
+                "        ciphertext = event['ResourceProperties']['Ciphertext']",
+                "        plaintext = kms.decrypt(CiphertextBlob=base64.b64decode(ciphertext)).get('Plaintext').decode()",
                 "    except Exception as e:",
-                "        error_msg = 'Failed to decrypt: ' + repr(e)",
+                "        error_msg = 'Failed to decrypt: ' + type(e).__name__ + ': ' + str(e)",
                 "        log.error(error_msg)",
-                "        cfnresponse.send(event, context, FAILED, response_data, resource_id)",
-                "        raise Exception(error_msg)"
+                "        send_response(event, FAILED, error_msg, {})",
+                "        raise Exception(error_msg)",
+                "    send_response(event, SUCCESS, 'Decrypt successful', {'Plaintext': plaintext})"
               ]
             ]
           }
@@ -527,10 +570,15 @@ static TEMPLATE_STRING: LazyLock<String> = LazyLock::new(|| {
     }
   }
 }"#;
-    raw_template.replace(
-        "{VAULT_STACK_VERSION}",
-        VAULT_STACK_VERSION.to_string().as_str(),
-    )
+    raw_template
+        .replace(
+            "{VAULT_STACK_VERSION}",
+            VAULT_STACK_VERSION.to_string().as_str(),
+        )
+        .replace(
+            "{DECRYPTER_LOG_GROUP_NAME_TEMPLATE}",
+            DECRYPTER_LOG_GROUP_NAME_TEMPLATE,
+        )
 });
 
 #[cfg(test)]
@@ -556,5 +604,88 @@ mod test {
             .expect("Unable to write data");
 
         writer.flush().expect("Unable to flush data");
+    }
+}
+
+#[cfg(test)]
+mod test_decrypter {
+    use super::*;
+
+    fn parsed_template() -> serde_json::Value {
+        serde_json::from_str(template()).expect("Template should be valid JSON")
+    }
+
+    fn decrypter_code(template: &serde_json::Value) -> String {
+        let join =
+            &template["Resources"]["lambdaDecrypter"]["Properties"]["Code"]["ZipFile"]["Fn::Join"];
+        let separator = join[0].as_str().expect("Join separator should be a string");
+        join[1]
+            .as_array()
+            .expect("Join lines should be an array")
+            .iter()
+            .map(|line| line.as_str().expect("Code line should be a string"))
+            .collect::<Vec<_>>()
+            .join(separator)
+    }
+
+    #[test]
+    fn template_parses_as_json() {
+        assert!(parsed_template().is_object());
+    }
+
+    #[test]
+    fn decrypter_does_not_use_cfnresponse() {
+        let code = decrypter_code(&parsed_template());
+        assert!(!code.contains("cfnresponse"));
+    }
+
+    #[test]
+    fn decrypter_response_sets_no_echo() {
+        let code = decrypter_code(&parsed_template());
+        assert!(code.contains("'NoEcho': True"));
+    }
+
+    #[test]
+    fn decrypter_does_not_print_or_log_on_success() {
+        let code = decrypter_code(&parsed_template());
+        assert!(!code.contains("print("));
+        assert!(!code.contains("log.info"));
+    }
+
+    #[test]
+    fn decrypter_logs_to_log_group_with_retention() {
+        let template = parsed_template();
+        let function = &template["Resources"]["lambdaDecrypter"];
+        let log_group_name = function["Properties"]["LoggingConfig"]["LogGroup"]["Ref"]
+            .as_str()
+            .expect("LoggingConfig should reference a log group resource");
+        let log_group = &template["Resources"][log_group_name];
+        assert_eq!(log_group["Type"], "AWS::Logs::LogGroup");
+        assert_eq!(log_group["Properties"]["RetentionInDays"], 30);
+        assert_eq!(
+            log_group["Properties"]["LogGroupName"]["Fn::Sub"],
+            DECRYPTER_LOG_GROUP_NAME_TEMPLATE
+        );
+    }
+
+    #[test]
+    fn decrypter_log_group_name_differs_from_default() {
+        let name = decrypter_log_group_name("vault");
+        assert_eq!(name, "/vault/vault/decrypter");
+        assert_ne!(name, default_decrypter_log_group_name("vault"));
+        assert_eq!(
+            default_decrypter_log_group_name("vault"),
+            "/aws/lambda/vault-decrypter"
+        );
+    }
+
+    #[test]
+    fn stack_version_output_matches_constant() {
+        let template = parsed_template();
+        assert_eq!(VAULT_STACK_VERSION, 28);
+        assert_eq!(
+            template["Outputs"]["vaultStackVersion"]["Value"],
+            VAULT_STACK_VERSION.to_string()
+        );
     }
 }
