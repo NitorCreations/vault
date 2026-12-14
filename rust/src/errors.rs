@@ -45,9 +45,14 @@ pub enum VaultError {
     KmsDataKeyPlainTextMissingError,
     #[error("No ciphertextBlob for generated data key")]
     KmsDataKeyCiphertextBlobMissingError,
-    #[error("Invalid length for encryption cipher")]
+    #[error(
+        "Invalid data key length, expected {} bytes",
+        crate::crypto::DATA_KEY_LENGTH
+    )]
     InvalidNonceLengthError(#[from] aes_gcm::aes::cipher::InvalidLength),
-    #[error("Invalid length for encryption cipher")]
+    #[error(
+        "Decryption failed authentication: the data key, ciphertext, or metadata does not match"
+    )]
     NonceDecryptError,
     #[error("String is not valid UTF8")]
     NonUtf8BodyError(#[from] FromUtf8Error),
