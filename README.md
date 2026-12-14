@@ -90,6 +90,10 @@ Resources:
         Fn::Sub: ${DecryptSecret.Plaintext}
 ```
 
+## Security
+
+See [SECURITY.md](SECURITY.md) for how to report a vulnerability and for security recommendations.
+
 ## Licence
 
 [Apache 2.0](https://www.apache.org/licenses/LICENSE-2.0)
