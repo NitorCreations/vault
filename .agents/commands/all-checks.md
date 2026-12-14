@@ -49,7 +49,7 @@ the `.github/workflows/` files, and the pre-commit configuration before running 
 The current scripts and workflows are authoritative if this checklist becomes stale.
 
 1. Record `git status --short`, the host OS and architecture, and the available toolchain versions
-   (`cargo`, `rustc`, the nightly toolchain, `cargo-fuzz`, `cargo-nextest`, `cargo-mutants`,
+   (`cargo`, `rustc`, the nightly toolchain, `cargo-deny`, `cargo-fuzz`, `cargo-nextest`, `cargo-mutants`,
    `uv`, `go`, `java`, `mvn`, `node`, `pnpm`).
    Preserve existing work.
    Do not stage, commit, or run destructive Git commands.
@@ -88,7 +88,10 @@ Run from the repository root:
 4. `cargo test --locked --workspace`, which includes the property tests in `rust/tests/vault_property_tests.rs`.
    If the `python` crate cannot link its tests on this host, run `cargo test --locked -p nitor-vault`
    and report the workspace test run as blocked.
-5. In `fuzz/`: `cargo fmt --check` (or `cargo fmt` when fixing), then `./fuzz.sh` from the repository root.
+5. `cargo deny --locked check advisories bans sources`, configured by `deny.toml`.
+   Report duplicate crate version warnings without failing.
+   Report the check as blocked when `cargo-deny` is not installed.
+6. In `fuzz/`: `cargo fmt --check` (or `cargo fmt` when fixing), then `./fuzz.sh` from the repository root.
    The script builds and runs every target for 30 seconds,
    and skips fuzzing with a notice when the nightly toolchain or `cargo-fuzz` is missing.
    Report that as blocked, not passed.

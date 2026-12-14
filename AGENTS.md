@@ -115,6 +115,9 @@ PROPTEST_CASES=20000 cargo test -p nitor-vault --test vault_property_tests
 # Run mutation testing on the pure library modules, or only on uncommitted changes
 ./mutants.sh
 ./mutants.sh --diff
+
+# Check the dependencies for security advisories, banned crates, and unknown sources
+cargo deny --locked check advisories bans sources
 ```
 
 - Property tests in `rust/tests/vault_property_tests.rs` use `proptest` and run with `cargo test`.
@@ -124,6 +127,9 @@ PROPTEST_CASES=20000 cargo test -p nitor-vault --test vault_property_tests
   `fuzz/` is its own nightly workspace with its own `Cargo.lock`. See `fuzz/README.md`.
 - `./mutants.sh` runs `cargo-mutants` with `cargo-nextest` on the files listed in `.cargo/mutants.toml`.
   The `Vault` methods and CLI commands call AWS, so mutation testing leaves them to the integration tests.
+- `cargo deny` uses the root `deny.toml` and needs `cargo install --locked cargo-deny`.
+  It covers the root workspace but not `fuzz/`, which is not shipped.
+  Duplicate crate versions from the AWS SDK are reported as warnings.
 - Miri is not part of the checks.
   Both crates forbid unsafe code, so Miri could only find undefined behavior in dependencies.
   It runs the pure `crypto` and `value` tests, but through the software AES fallback instead of the hardware path,
