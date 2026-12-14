@@ -221,3 +221,31 @@ mod test_object_names {
         );
     }
 }
+
+#[cfg(test)]
+mod test_aws_config {
+    use aws_sdk_sts::config::ProvideCredentials;
+
+    use super::*;
+
+    #[tokio::test]
+    async fn uses_the_given_id_and_secret_as_credentials() {
+        let config = resolve_aws_config_from_args(
+            Some("eu-west-1".to_string()),
+            None,
+            Some("AKIDEXAMPLE".to_string()),
+            Some("example-secret-access-key".to_string()),
+        )
+        .await;
+
+        let credentials = config
+            .credentials_provider()
+            .expect("config should have a credentials provider")
+            .provide_credentials()
+            .await
+            .expect("static credentials should resolve");
+        assert_eq!(credentials.access_key_id(), "AKIDEXAMPLE");
+        assert_eq!(credentials.secret_access_key(), "example-secret-access-key");
+        assert_eq!(config.region(), Some(&Region::new("eu-west-1")));
+    }
+}
