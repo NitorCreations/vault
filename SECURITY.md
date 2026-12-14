@@ -3,7 +3,7 @@
 ## Reporting a vulnerability
 
 Please do not report security vulnerabilities in public GitHub issues, pull requests, or discussions.
-Contact the maintainers privately instead,
+Email them to [security@nitor.com](mailto:security@nitor.com) instead,
 and include the affected client and version, a description of the issue, and how to reproduce it.
 
 ## Supported clients
