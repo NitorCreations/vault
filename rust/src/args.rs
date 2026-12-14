@@ -1,12 +1,16 @@
 //! Specifies CLI arguments and commands
 //!
 
+use std::convert::Infallible;
+use std::fmt;
+use std::str::FromStr;
+
 use anyhow::{Context, Result};
 use clap::{CommandFactory, Parser, Subcommand};
 use clap_complete::Shell;
 use colored::Colorize;
 
-use crate::{Vault, cli};
+use crate::{REDACTED, Vault, cli};
 
 #[expect(
     clippy::doc_markdown,
@@ -47,7 +51,7 @@ struct Args {
 
     /// Specify AWS IAM secret access key
     #[arg(long = "secret", name = "SECRET", requires = "ID", global = true)]
-    iam_secret: Option<String>,
+    iam_secret: Option<Redacted>,
 
     /// Specify AWS profile name to use
     #[arg(long = "profile", name = "PROFILE", env = "AWS_PROFILE", global = true)]
@@ -61,6 +65,13 @@ struct Args {
     #[command(subcommand)]
     command: Option<Command>,
 }
+
+/// Command-line argument that holds a secret.
+///
+/// Clap parses it like a `String`, and `Debug` prints a placeholder instead of the value,
+/// so debug output of the parsed arguments never shows the secret.
+#[derive(Clone, PartialEq, Eq)]
+struct Redacted(String);
 
 #[expect(
     clippy::doc_markdown,
@@ -108,7 +119,7 @@ enum Command {
     #[command(short_flag('y'), long_flag("decrypt"), visible_alias("y"))]
     Decrypt {
         /// Value to decrypt, use '-' for stdin
-        value: Option<String>,
+        value: Option<Redacted>,
 
         /// Value to decrypt, use '-' for stdin
         #[arg(
@@ -117,7 +128,7 @@ enum Command {
             value_name = "value",
             conflicts_with_all = vec!["value", "file"]
         )]
-        value_argument: Option<String>,
+        value_argument: Option<Redacted>,
 
         /// File to decrypt, use '-' for stdin
         #[arg(
@@ -137,7 +148,7 @@ enum Command {
     #[command(short_flag('e'), long_flag("encrypt"), visible_alias("e"))]
     Encrypt {
         /// Value to encrypt, use '-' for stdin
-        value: Option<String>,
+        value: Option<Redacted>,
 
         /// Value to encrypt, use '-' for stdin
         #[arg(
@@ -146,7 +157,7 @@ enum Command {
             value_name = "value",
             conflicts_with_all = vec!["value", "file"]
         )]
-        value_argument: Option<String>,
+        value_argument: Option<Redacted>,
 
         /// File to encrypt, use '-' for stdin
         #[arg(
@@ -250,7 +261,7 @@ enum Command {
         key: Option<String>,
 
         /// Value to store, use '-' for stdin
-        value: Option<String>,
+        value: Option<Redacted>,
 
         /// Value to store, use '-' for stdin
         #[arg(
@@ -259,7 +270,7 @@ enum Command {
             value_name = "value",
             conflicts_with_all = vec!["value", "file"]
         )]
-        value_argument: Option<String>,
+        value_argument: Option<Redacted>,
 
         /// File to store, use '-' for stdin
         #[arg(
@@ -329,6 +340,27 @@ enum StackAction {
     },
 }
 
+impl Redacted {
+    /// Return the secret, consuming the wrapper.
+    fn into_inner(self) -> String {
+        self.0
+    }
+}
+
+impl FromStr for Redacted {
+    type Err = Infallible;
+
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
+        Ok(Self(value.to_string()))
+    }
+}
+
+impl fmt::Debug for Redacted {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(REDACTED)
+    }
+}
+
 /// Run Vault CLI with the given arguments.
 ///
 /// The argument list needs to include the binary name as the first element.
@@ -384,6 +416,7 @@ pub async fn run_cli() -> Result<()> {
     reason = "one dispatch match covers every command"
 )]
 async fn run(args: Args) -> Result<()> {
+    let iam_secret = args.iam_secret.map(Redacted::into_inner);
     if let Some(command) = args.command {
         match command {
             Command::Init { name } => {
@@ -393,7 +426,7 @@ async fn run(args: Args) -> Result<()> {
                     args.bucket,
                     args.aws_profile,
                     args.iam_id,
-                    args.iam_secret,
+                    iam_secret,
                     args.quiet,
                 )
                 .await
@@ -408,7 +441,7 @@ async fn run(args: Args) -> Result<()> {
                     args.prefix,
                     args.aws_profile,
                     args.iam_id,
-                    args.iam_secret,
+                    iam_secret,
                 )
                 .await
                 .with_context(|| "Failed to create vault with given parameters".red())?;
@@ -425,7 +458,7 @@ async fn run(args: Args) -> Result<()> {
                     args.region,
                     args.aws_profile,
                     args.iam_id,
-                    args.iam_secret,
+                    iam_secret,
                     args.quiet,
                 )
                 .await?;
@@ -440,7 +473,7 @@ async fn run(args: Args) -> Result<()> {
                         args.region,
                         args.aws_profile,
                         args.iam_id,
-                        args.iam_secret,
+                        iam_secret,
                         args.vault_stack.or_else(|| name_argument.or(name)),
                         force,
                         args.quiet,
@@ -452,7 +485,7 @@ async fn run(args: Args) -> Result<()> {
                         args.region,
                         args.aws_profile,
                         args.iam_id,
-                        args.iam_secret,
+                        iam_secret,
                         args.quiet,
                     )
                     .await?;
@@ -466,7 +499,7 @@ async fn run(args: Args) -> Result<()> {
                         args.prefix,
                         args.aws_profile,
                         args.iam_id,
-                        args.iam_secret,
+                        iam_secret,
                     )
                     .await
                     .with_context(|| "Failed to create vault with given parameters".red())?;
@@ -494,7 +527,7 @@ async fn run(args: Args) -> Result<()> {
                     args.prefix,
                     args.aws_profile,
                     args.iam_id,
-                    args.iam_secret,
+                    iam_secret,
                 )
                 .await
                 .with_context(|| "Failed to create vault with given parameters".red())?;
@@ -508,13 +541,31 @@ async fn run(args: Args) -> Result<()> {
                         file,
                         value_argument,
                         outfile,
-                    } => cli::decrypt(&vault, value, value_argument, file, outfile).await?,
+                    } => {
+                        cli::decrypt(
+                            &vault,
+                            value.map(Redacted::into_inner),
+                            value_argument.map(Redacted::into_inner),
+                            file,
+                            outfile,
+                        )
+                        .await?;
+                    }
                     Command::Encrypt {
                         value,
                         file,
                         value_argument,
                         outfile,
-                    } => cli::encrypt(&vault, value, value_argument, file, outfile).await?,
+                    } => {
+                        cli::encrypt(
+                            &vault,
+                            value.map(Redacted::into_inner),
+                            value_argument.map(Redacted::into_inner),
+                            file,
+                            outfile,
+                        )
+                        .await?;
+                    }
                     Command::Exists { key } => {
                         if !cli::exists(&vault, &key, args.quiet).await? {
                             drop(vault);
@@ -537,8 +588,8 @@ async fn run(args: Args) -> Result<()> {
                         cli::store(
                             &vault,
                             key,
-                            value,
-                            value_argument,
+                            value.map(Redacted::into_inner),
+                            value_argument.map(Redacted::into_inner),
                             file,
                             overwrite,
                             args.quiet,
@@ -687,7 +738,7 @@ mod tests {
         assert_eq!(args.vault_stack, Some("my-stack".to_string()));
         assert_eq!(args.iam_id, Some("AKIAIOSFODNN7EXAMPLE".to_string()));
         assert_eq!(
-            args.iam_secret,
+            args.iam_secret.map(Redacted::into_inner),
             Some("wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY".to_string())
         );
         assert_eq!(args.aws_profile, Some("myprofile".to_string()));
@@ -745,7 +796,7 @@ mod tests {
 
         if let Some(Command::Store { key, value, .. }) = args.command {
             assert_eq!(key, Some("mykey".to_string()));
-            assert_eq!(value, Some("myvalue".to_string()));
+            assert_eq!(value.map(Redacted::into_inner), Some("myvalue".to_string()));
         } else {
             panic!("Expected Store command");
         }
@@ -895,7 +946,10 @@ mod tests {
             parse_args(&["vault", "encrypt", "secret-value"]).expect("Should parse successfully");
 
         if let Some(Command::Encrypt { value, .. }) = args.command {
-            assert_eq!(value, Some("secret-value".to_string()));
+            assert_eq!(
+                value.map(Redacted::into_inner),
+                Some("secret-value".to_string())
+            );
         } else {
             panic!("Expected Encrypt command");
         }
@@ -914,7 +968,10 @@ mod tests {
             .expect("Should parse successfully");
 
         if let Some(Command::Decrypt { value, .. }) = args.command {
-            assert_eq!(value, Some("encrypted-value".to_string()));
+            assert_eq!(
+                value.map(Redacted::into_inner),
+                Some("encrypted-value".to_string())
+            );
         } else {
             panic!("Expected Decrypt command");
         }
@@ -1218,6 +1275,70 @@ mod tests {
             assert_eq!(file, Some("secret.txt".to_string()));
         } else {
             panic!("Expected Encrypt command");
+        }
+    }
+}
+
+#[cfg(test)]
+mod test_redacted_args {
+    use clap::Parser;
+
+    use super::{Args, Command, Redacted};
+
+    const SECRET: &str = "s3cr3t-value";
+
+    #[test]
+    fn debug_redacts_the_iam_secret() {
+        let args =
+            Args::try_parse_from(["vault", "--id", "AKIDEXAMPLE", "--secret", SECRET, "--all"])
+                .unwrap();
+        let debug = format!("{args:?}");
+        assert!(!debug.contains(SECRET));
+        assert!(debug.contains("AKIDEXAMPLE"));
+        assert_eq!(
+            args.iam_secret.map(Redacted::into_inner),
+            Some(SECRET.to_string())
+        );
+    }
+
+    #[test]
+    fn debug_redacts_the_positional_store_value() {
+        let args = Args::try_parse_from(["vault", "store", "my-key", SECRET]).unwrap();
+        let debug = format!("{args:?}");
+        assert!(!debug.contains(SECRET));
+        assert!(debug.contains("my-key"));
+        let Some(Command::Store { value, .. }) = args.command else {
+            panic!("Expected Store command");
+        };
+        assert_eq!(value.map(Redacted::into_inner), Some(SECRET.to_string()));
+    }
+
+    #[test]
+    fn debug_redacts_the_store_value_flag() {
+        let args = Args::try_parse_from(["vault", "store", "my-key", "--value", SECRET]).unwrap();
+        let debug = format!("{args:?}");
+        assert!(!debug.contains(SECRET));
+        let Some(Command::Store { value_argument, .. }) = args.command else {
+            panic!("Expected Store command");
+        };
+        assert_eq!(
+            value_argument.map(Redacted::into_inner),
+            Some(SECRET.to_string())
+        );
+    }
+
+    #[test]
+    fn debug_redacts_the_encrypt_values() {
+        for command in [
+            ["vault", "encrypt", SECRET].as_slice(),
+            ["vault", "encrypt", "-v", SECRET].as_slice(),
+            ["vault", "decrypt", SECRET].as_slice(),
+            ["vault", "decrypt", "--value", SECRET].as_slice(),
+        ] {
+            let args = Args::try_parse_from(command).unwrap();
+            let debug = format!("{args:?}");
+            assert!(!debug.contains(SECRET), "{command:?} leaked into {debug}");
+            assert!(debug.contains("<redacted>"));
         }
     }
 }

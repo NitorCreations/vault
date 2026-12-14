@@ -4,6 +4,7 @@
 //! running the async Rust API on a shared Tokio runtime.
 
 use std::borrow::Cow;
+use std::fmt;
 use std::sync::LazyLock;
 
 use pyo3::prelude::*;
@@ -23,9 +24,14 @@ use nitor_vault::{CreateStackResult, UpdateStackResult, Value, Vault};
 static RUNTIME: LazyLock<Runtime> =
     LazyLock::new(|| Runtime::new().expect("Failed to start async runtime."));
 
+/// Placeholder that debug output prints in place of the IAM secret key.
+const REDACTED: &str = "<redacted>";
+
 /// Optional parameters for a `Vault` instance.
+///
+/// `Debug` shows whether `iam_secret` is set but never its value.
 #[pyclass(from_py_object)]
-#[derive(Debug, Default, Clone)]
+#[derive(Default, Clone)]
 pub struct VaultConfig {
     #[pyo3(get, set)]
     pub vault_stack: Option<String>,
@@ -70,6 +76,21 @@ impl VaultConfig {
             iam_id,
             iam_secret,
         }
+    }
+}
+
+impl fmt::Debug for VaultConfig {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("VaultConfig")
+            .field("vault_stack", &self.vault_stack)
+            .field("region", &self.region)
+            .field("bucket", &self.bucket)
+            .field("key", &self.key)
+            .field("prefix", &self.prefix)
+            .field("profile", &self.profile)
+            .field("iam_id", &self.iam_id)
+            .field("iam_secret", &self.iam_secret.as_ref().map(|_| REDACTED))
+            .finish()
     }
 }
 
@@ -357,4 +378,30 @@ fn stack_data_to_pydict<'a>(
     dict.set_item("status_reason", data.status_reason)?;
     dict.set_item("version", data.version)?;
     Ok(dict)
+}
+
+#[cfg(test)]
+mod test_vault_config_debug {
+    use super::VaultConfig;
+
+    #[test]
+    fn debug_redacts_the_iam_secret() {
+        let config = VaultConfig {
+            bucket: Some("my-bucket".to_string()),
+            iam_id: Some("AKIDEXAMPLE".to_string()),
+            iam_secret: Some("s3cr3t-value".to_string()),
+            ..VaultConfig::default()
+        };
+        let debug = format!("{config:?}");
+        assert!(!debug.contains("s3cr3t-value"));
+        assert!(debug.contains("iam_secret: Some(\"<redacted>\")"));
+        assert!(debug.contains("bucket: Some(\"my-bucket\")"));
+        assert!(debug.contains("iam_id: Some(\"AKIDEXAMPLE\")"));
+    }
+
+    #[test]
+    fn debug_shows_a_missing_iam_secret() {
+        let debug = format!("{:?}", VaultConfig::default());
+        assert!(debug.contains("iam_secret: None"));
+    }
 }
