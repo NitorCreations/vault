@@ -1,0 +1,33 @@
+# Workspace configuration for cargo-mutants.
+# See https://mutants.rs/ for the schema and option reference.
+
+test_tool = "nextest"
+cap_lints = true
+build_timeout_multiplier = 4.0
+timeout_multiplier = 3.0
+minimum_test_timeout = 20.0
+
+# Only the nitor-vault library has unit tests.
+# The PyO3 crate is a thin binding without Rust tests, and is covered by the Python checks instead.
+additional_cargo_args = ["--package", "nitor-vault"]
+
+# Mutate the code the unit and property tests can reach without AWS:
+# the storage format, value handling, argument parsing, and stack output parsing.
+# The Vault methods and CLI commands call AWS and are covered by the integration tests in tests/.
+examine_globs = [
+  "rust/src/crypto.rs",
+  "rust/src/value.rs",
+  "rust/src/lib.rs",
+  "rust/src/args.rs",
+  "rust/src/cloudformation.rs",
+]
+
+# Functions in the examined files that only call AWS or write to the terminal,
+# so no test can observe a mutation without the integration tests.
+exclude_re = [
+  "\\b(run|run_cli|run_cli_with_args)\\b",
+  "CloudFormationParams::from_stack",
+  "\\b(get_stack_data|describe_stack|list_stacks)\\b",
+  "Value::output_to_stdout",
+  "Value::from_stdin",
+]
