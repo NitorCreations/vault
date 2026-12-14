@@ -421,7 +421,14 @@ async fn run(args: Args) -> Result<()> {
                 cli::generate_shell_completion(shell, Args::command(), install, args.quiet)?;
             }
             Command::Id {} => {
-                cli::print_aws_account_id(args.region, args.aws_profile, args.quiet).await?;
+                cli::print_aws_account_id(
+                    args.region,
+                    args.aws_profile,
+                    args.iam_id,
+                    args.iam_secret,
+                    args.quiet,
+                )
+                .await?;
             }
             Command::Stack { action } => match action {
                 Some(StackAction::Delete {
@@ -432,6 +439,8 @@ async fn run(args: Args) -> Result<()> {
                     cli::delete_stack(
                         args.region,
                         args.aws_profile,
+                        args.iam_id,
+                        args.iam_secret,
                         args.vault_stack.or_else(|| name_argument.or(name)),
                         force,
                         args.quiet,
@@ -439,7 +448,14 @@ async fn run(args: Args) -> Result<()> {
                     .await?;
                 }
                 Some(StackAction::List) => {
-                    cli::list_stacks(args.region, args.aws_profile, args.quiet).await?;
+                    cli::list_stacks(
+                        args.region,
+                        args.aws_profile,
+                        args.iam_id,
+                        args.iam_secret,
+                        args.quiet,
+                    )
+                    .await?;
                 }
                 None => {
                     let vault = Vault::new(

@@ -28,6 +28,9 @@ pub async fn init_vault_stack(
     iam_secret: Option<String>,
     quiet: bool,
 ) -> Result<()> {
+    let wait_profile = profile.clone();
+    let wait_iam_id = iam_id.clone();
+    let wait_iam_secret = iam_secret.clone();
     match Vault::init(stack_name, region, bucket, profile, iam_id, iam_secret).await? {
         CreateStackResult::Exists { data } => {
             if !quiet {
@@ -49,7 +52,13 @@ pub async fn init_vault_stack(
             if !quiet {
                 println!("Stack created with ID: {stack_id}");
             }
-            let config = aws_config::from_env().region(region).load().await;
+            let config = crate::resolve_aws_config_from_args(
+                Some(region.to_string()),
+                wait_profile,
+                wait_iam_id,
+                wait_iam_secret,
+            )
+            .await;
             wait_for_stack_creation_to_finish(&config, &stack_name, quiet).await?;
         }
     }
@@ -152,13 +161,15 @@ pub async fn delete(vault: &Vault, key: &str) -> Result<()> {
 pub async fn delete_stack(
     region: Option<String>,
     profile: Option<String>,
+    iam_id: Option<String>,
+    iam_secret: Option<String>,
     name: Option<String>,
     force: bool,
     quiet: bool,
 ) -> Result<()> {
     let stack_name = name.context("Stack name is required")?;
 
-    let config = crate::get_aws_config(region, profile).await;
+    let config = crate::resolve_aws_config_from_args(region, profile, iam_id, iam_secret).await;
     let client = aws_sdk_cloudformation::Client::new(&config);
 
     if !quiet && !force {
@@ -219,9 +230,11 @@ pub async fn list_all_keys(vault: &Vault) -> Result<()> {
 pub async fn list_stacks(
     region: Option<String>,
     profile: Option<String>,
+    iam_id: Option<String>,
+    iam_secret: Option<String>,
     quiet: bool,
 ) -> Result<()> {
-    let config = crate::get_aws_config(region, profile).await;
+    let config = crate::resolve_aws_config_from_args(region, profile, iam_id, iam_secret).await;
     let client = aws_sdk_cloudformation::Client::new(&config);
     let stacks = cloudformation::list_stacks(&client).await?;
     if stacks.is_empty() {
@@ -326,9 +339,11 @@ pub async fn decrypt(
 pub async fn print_aws_account_id(
     region: Option<String>,
     profile: Option<String>,
+    iam_id: Option<String>,
+    iam_secret: Option<String>,
     quiet: bool,
 ) -> Result<()> {
-    let config = crate::get_aws_config(region, profile).await;
+    let config = crate::resolve_aws_config_from_args(region, profile, iam_id, iam_secret).await;
     let client = aws_sdk_sts::Client::new(&config);
     let result = client.get_caller_identity().send().await?;
     if !quiet {
