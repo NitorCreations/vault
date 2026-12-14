@@ -14,7 +14,7 @@ and installation will depend on your needs.
 Install the Rust vault CLI binary from [crates.io](https://crates.io/crates/nitor-vault) with:
 
 ```terminal
-cargo install nitor-vault
+cargo install --locked nitor-vault
 ```
 
 See [rustup.rs](https://rustup.rs) if you need to install Rust first.

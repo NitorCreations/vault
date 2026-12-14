@@ -132,7 +132,7 @@ PROPTEST_CASES=20000 cargo test -p nitor-vault --test vault_property_tests
   Reconsider Miri if the workspace ever allows unsafe code.
   A manual run is `cargo +nightly miri test -p nitor-vault --lib crypto`.
 
-`rust/build.sh` builds the release binary to `rust/vault`, and `rust/install.sh` installs it with `cargo install`.
+`rust/build.sh` builds the release binary to `rust/vault`, and `rust/install.sh` installs it with `cargo install --locked`.
 Publishing runs from `.github/workflows/rust-publish.yml` when a `rust-x.y.z` tag is pushed.
 
 ### Python (`python-pyo3/`)

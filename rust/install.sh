@@ -15,7 +15,7 @@ if [ -z "$(command -v cargo)" ]; then
     print_error_and_exit "Cargo not found in path. Maybe install rustup?"
 fi
 
-cargo install --path "$REPO_ROOT/rust"
+cargo install --locked --path "$REPO_ROOT/rust"
 
 if [ -z "$(command -v vault)" ]; then
     print_error_and_exit "Binary not found. Is the Cargo install directory in path?"

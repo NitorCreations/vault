@@ -8,7 +8,7 @@ with [AWS KMS](https://aws.amazon.com/kms/) keys.
 Install the Rust vault CLI from [crates.io](https://crates.io/crates/nitor-vault) with:
 
 ```shell
-cargo install nitor-vault
+cargo install --locked nitor-vault
 ```
 
 You will need to have Rust installed for this to work.
@@ -156,13 +156,13 @@ Use the shell script:
 ./install.sh
 ```
 
-The script calls `cargo install` and checks for the binary in path.
+The script calls `cargo install --locked` and checks for the binary in path.
 If you run the command directly,
 note that you need to specify the path to the directory containing [Cargo.toml](./Cargo.toml).
 From the repo root you would do:
 
 ```shell
-cargo install --path rust/
+cargo install --locked --path rust/
 ```
 
 Cargo will put the binary under `$HOME/.cargo/bin` by default,
