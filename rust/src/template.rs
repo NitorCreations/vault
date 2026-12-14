@@ -540,12 +540,9 @@ mod test {
 
     #[test]
     fn write_template_to_file() {
-        // Write Cloudformation template JSON to file.
-        // This way it can be easily compared with the JSON from the Python vault.
-        // ```
-        // uv run python -c "from n_vault.template import TEMPLATE_STRING; print(TEMPLATE_STRING)" > template.json
-        // diff -y template.json ../python/template.json
-        // ```
+        // Write the CloudFormation template JSON to the git-ignored `rust/template.json`,
+        // so the generated template can be inspected,
+        // or diffed against a deployed stack or a copy written by another version.
         let file = std::fs::File::create("template.json").expect("Unable to create template file");
         let mut writer = BufWriter::new(file);
         writer
