@@ -6,12 +6,19 @@
 //!
 
 use std::fmt;
+use std::fs::OpenOptions;
 use std::io::{BufWriter, Read, Write, stdin};
+#[cfg(unix)]
+use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::Path;
 
 use base64::Engine;
 
 use crate::errors::VaultError;
+
+/// Unix file mode for output files, so only the owner can read or write the secret.
+#[cfg(unix)]
+const OUTPUT_FILE_MODE: u32 = 0o600;
 
 /// Value enum for handling vault secret data as either UTF-8 or binary.
 ///
@@ -150,9 +157,23 @@ impl Value {
         }
     }
 
-    /// Outputs the data to the specified file path.
+    /// Outputs the data to the specified file path, replacing any existing content.
+    ///
+    /// On Unix, the file is readable and writable only by the owner (mode `0o600`).
+    /// A new file is created with that mode,
+    /// and an existing file gets that mode before any data is written to it.
+    /// Other platforms use the default permissions.
+    ///
+    /// # Errors
+    /// Returns an error if the file cannot be opened, its permissions cannot be set, or writing fails.
     pub fn output_to_file(&self, path: &Path) -> std::io::Result<()> {
-        let file = std::fs::File::create(path)?;
+        let mut options = OpenOptions::new();
+        options.write(true).create(true).truncate(true);
+        #[cfg(unix)]
+        options.mode(OUTPUT_FILE_MODE);
+        let file = options.open(path)?;
+        #[cfg(unix)]
+        file.set_permissions(std::fs::Permissions::from_mode(OUTPUT_FILE_MODE))?;
         let mut writer = BufWriter::new(file);
         writer.write_all(self.as_bytes())?;
         writer.flush()
@@ -362,7 +383,17 @@ mod tests {
 
 #[cfg(test)]
 mod test_output {
+    #[cfg(unix)]
+    use std::os::unix::fs::PermissionsExt;
+    #[cfg(unix)]
+    use std::path::Path;
+
     use super::Value;
+
+    #[cfg(unix)]
+    const OWNER_ONLY_MODE: u32 = 0o600;
+    #[cfg(unix)]
+    const WORLD_READABLE_MODE: u32 = 0o644;
 
     #[test]
     fn writes_value_bytes_to_file() {
@@ -372,5 +403,48 @@ mod test_output {
         let written = std::fs::read(&path).unwrap();
         std::fs::remove_file(&path).unwrap();
         assert_eq!(written, bytes);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn new_file_is_readable_only_by_owner() {
+        let path =
+            std::env::temp_dir().join(format!("nitor-vault-output-{}-new", std::process::id()));
+        let _ = std::fs::remove_file(&path);
+        Value::Utf8("secret".to_string())
+            .output_to_file(&path)
+            .unwrap();
+        let mode = file_mode(&path);
+        let written = std::fs::read(&path).unwrap();
+        std::fs::remove_file(&path).unwrap();
+        assert_eq!(mode, OWNER_ONLY_MODE, "mode was {mode:o}");
+        assert_eq!(written, b"secret");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn existing_file_is_made_readable_only_by_owner() {
+        let path = std::env::temp_dir().join(format!(
+            "nitor-vault-output-{}-existing",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_file(&path);
+        std::fs::write(&path, b"previous longer content").unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(WORLD_READABLE_MODE))
+            .unwrap();
+        assert_eq!(file_mode(&path), WORLD_READABLE_MODE);
+        Value::Utf8("secret".to_string())
+            .output_to_file(&path)
+            .unwrap();
+        let mode = file_mode(&path);
+        let written = std::fs::read(&path).unwrap();
+        std::fs::remove_file(&path).unwrap();
+        assert_eq!(mode, OWNER_ONLY_MODE, "mode was {mode:o}");
+        assert_eq!(written, b"secret");
+    }
+
+    #[cfg(unix)]
+    fn file_mode(path: &Path) -> u32 {
+        std::fs::metadata(path).unwrap().permissions().mode() & 0o777
     }
 }
