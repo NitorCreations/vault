@@ -201,6 +201,27 @@ mod test_known_answers {
     }
 
     #[test]
+    fn describes_wrong_data_key_length() {
+        let error = encrypt(&[0; 16], NONCE, b"secret").unwrap_err();
+        assert!(matches!(error, VaultError::InvalidNonceLengthError(_)));
+        let message = error.to_string();
+        assert!(message.contains("data key"), "{message}");
+        assert!(message.contains("32 bytes"), "{message}");
+    }
+
+    #[test]
+    fn describes_authentication_failure() {
+        let encrypted = encrypt(&DATA_KEY, NONCE, b"secret").unwrap();
+        let wrong_key = [8; DATA_KEY_LENGTH];
+        let error =
+            decrypt(&wrong_key, &encrypted.ciphertext, encrypted.meta.as_bytes()).unwrap_err();
+        assert!(matches!(error, VaultError::NonceDecryptError));
+        let message = error.to_string();
+        assert!(message.contains("does not match"), "{message}");
+        assert!(message.contains("ciphertext"), "{message}");
+    }
+
+    #[test]
     fn random_nonces_differ() {
         assert_ne!(random_nonce(), random_nonce());
     }
