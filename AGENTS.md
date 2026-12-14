@@ -39,7 +39,7 @@ Edit only the canonical files in `.agents/` and `AGENTS.md`.
 - `/commit` splits completed work into logical commits using
   [`.agents/rules/commit-messages.md`](.agents/rules/commit-messages.md).
 
-Scopes default to `all` and accept `rust`, `python-pyo3`, `go`, `java`, `java-2`, `java-cli`, `nodejs`, and `tests`.
+Scopes default to `all` and accept `rust`, `python`, `go`, `java`, `java-2`, `java-cli`, `nodejs`, and `tests`.
 
 ## Repository layout
 
@@ -47,9 +47,9 @@ Scopes default to `all` and accept `rust`, `python-pyo3`, `go`, `java`, `java-2`
   `src/crypto.rs` holds the AES-GCM encryption without AWS calls, `src/vault.rs` the `Vault` client,
   and `tests/vault_property_tests.rs` the property tests.
 - `fuzz/`: cargo-fuzz targets for the Rust library, a separate nightly workspace.
-- `python-pyo3/`: the `nitor-vault` Python package on PyPI.
+- `python/`: the `nitor-vault` Python package on PyPI.
   It exposes the Rust library as the `n_vault.nitor_vault_rs` extension module through PyO3,
-  built with maturin, with the Python CLI and `Vault` wrapper in `python-pyo3/python/n_vault/`.
+  built with maturin, with the Python CLI and `Vault` wrapper in `python/n_vault/`.
 - `go/`: a Go CLI, with the vault client in `go/nvault/` and the CLI in `go/cli/`.
 - `java/`: the `aws-vault` Java library for AWS SDK for Java v1.
 - `java-2/`: the `aws-vault-2` Java library for AWS SDK for Java v2.
@@ -57,7 +57,7 @@ Scopes default to `all` and accept `rust`, `python-pyo3`, `go`, `java`, `java-2`
 - `nodejs/`: the `@nitor/aws-vault` TypeScript library and CLI.
 - `tests/`: shell scripts for the cross-client integration tests run by `.github/workflows/integration.yml`.
 - `nitor-vault-integration-testing/`: the CloudFormation stack used by the integration tests.
-- The root `Cargo.toml` is a workspace for `rust` and `python-pyo3` that shares their version,
+- The root `Cargo.toml` is a workspace for `rust` and `python` that shares their version,
   edition, and minimum Rust version.
   The root `pom.xml` is the Maven parent for `java`, `java-2`, and `java-cli`.
 - `fuzz.sh` runs the fuzz targets, `mutants.sh` runs `cargo-mutants` with `.cargo/mutants.toml`,
@@ -94,7 +94,7 @@ and checks that every CLI reads every secret with identical results (`tests/vali
 
 ## Build and test
 
-### Rust (`rust/` and `python-pyo3/`)
+### Rust (`rust/` and `python/`)
 
 ```shell
 cargo fmt --check
@@ -135,7 +135,7 @@ PROPTEST_CASES=20000 cargo test -p nitor-vault --test vault_property_tests
 `rust/build.sh` builds the release binary to `rust/vault`, and `rust/install.sh` installs it with `cargo install --locked`.
 Publishing runs from `.github/workflows/rust-publish.yml` when a `rust-x.y.z` tag is pushed.
 
-### Python (`python-pyo3/`)
+### Python (`python/`)
 
 ```shell
 uv sync --all-extras
@@ -194,5 +194,5 @@ They use the scripts in `tests/` with the built Python, Go, Rust, and Node.js CL
 - Shell scripts start with `set -eo pipefail` and source `common.sh` for shared helpers and `BASH_PLATFORM`.
 - Keep Markdown and comments in semantic line breaks.
 - Hooks run with [prek](https://prek.j178.dev) or pre-commit from `.pre-commit-config.yaml`:
-  generic file checks, ruff and ty for `python-pyo3/`, cargo fmt and clippy, gofmt, shfmt, and ShellCheck.
+  generic file checks, ruff and ty for `python/`, cargo fmt and clippy, gofmt, shfmt, and ShellCheck.
 - Always pass `--locked` to `cargo install`, including in setup instructions and error messages.

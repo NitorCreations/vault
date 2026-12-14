@@ -1,6 +1,6 @@
-# Share version definition for both Rust and Python-pyo3 packages
+# Share version definition for both Rust and Python packages
 [workspace]
-members = ["rust", "python-pyo3"]
+members = ["rust", "python"]
 resolver = "3"
 
 [workspace.package]

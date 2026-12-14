@@ -1,7 +1,7 @@
 ---
 name: guidelines-review
 description: Apply a lightweight, behavior-preserving cleanup against the project's existing organization and style rules.
-argument-hint: "[all|rust|python-pyo3|go|java|java-2|java-cli|nodejs|tests] [changes|path] [check-only]"
+argument-hint: "[all|rust|python|go|java|java-2|java-cli|nodejs|tests] [changes|path] [check-only]"
 ---
 
 # Review and apply project guidelines
@@ -20,7 +20,7 @@ Accept these scope selectors, case-insensitively:
 
 - `all`, or no scope: all first-party code and configuration in the repository.
 - `rust`: `rust/` and the root Cargo workspace.
-- `python-pyo3`: `python-pyo3/`, both the PyO3 extension crate and the Python package.
+- `python`: `python/`, both the PyO3 extension crate and the Python package.
 - `go`: `go/`.
 - `java`, `java-2`, or `java-cli`: that Maven module.
 - `nodejs`: `nodejs/`.
@@ -52,7 +52,7 @@ Do not stage, commit, clean build directories, or run destructive Git commands.
 ### Organization and boundaries
 
 - Keep the vault logic of the Rust and Python clients in the `rust/` library,
-  with `rust/src/main.rs` and `rust/src/cli.rs` handling the CLI and `python-pyo3/` only exposing the library to Python.
+  with `rust/src/main.rs` and `rust/src/cli.rs` handling the CLI and `python/` only exposing the library to Python.
 - Keep each other client self-contained in its directory.
 - Keep data format constants, such as object name suffixes and the metadata algorithm name,
   in one place per client rather than repeated literals.
@@ -69,7 +69,7 @@ Do not stage, commit, clean build directories, or run destructive Git commands.
 
 ### Style, naming, and documentation
 
-- Follow `.editorconfig`, `rust/.rustfmt.toml`, and the ruff settings in `python-pyo3/pyproject.toml` (line length 120).
+- Follow `.editorconfig`, `rust/.rustfmt.toml`, and the ruff settings in `python/pyproject.toml` (line length 120).
 - Respect the workspace lints in the root `Cargo.toml` and the test relaxations in `clippy.toml`
   (`unsafe_code` forbidden, `pedantic`, `nursery`, and the panic-related restriction lints denied).
   Give every `#[allow]` or `#[expect]` a `reason = "..."` and prefer `#[expect]` for intentional exceptions.
@@ -111,7 +111,7 @@ A lightweight review is not an exemption from it.
 - **Rust edits**: `cargo fmt --all --check` (or `cargo fmt --all`),
   `cargo clippy --workspace --all-targets -- -Dwarnings`, and `cargo test --workspace` (or `-p nitor-vault`).
 - **Fuzz target edits**: `cargo fmt --check` and `cargo +nightly fuzz build` in `fuzz/`.
-- **Python edits**: `uv run ruff format --check .`, `uv run ruff check .`, and `uv run ty check` in `python-pyo3/`.
+- **Python edits**: `uv run ruff format --check .`, `uv run ruff check .`, and `uv run ty check` in `python/`.
 - **Go edits**: `gofmt -s -l .` and `go build ./...` in `go/`.
 - **Node.js edits**: `pnpm build` in `nodejs/`.
 - **Java edits**: `mvn -B verify -pl <module> -am` from the repository root.
