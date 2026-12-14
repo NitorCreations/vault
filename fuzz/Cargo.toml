@@ -1,0 +1,42 @@
+[package]
+name = "nitor-vault-fuzz"
+description = "Coverage guided fuzz targets for the nitor-vault library"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+# The fuzz crate needs the nightly toolchain and sanitizer flags,
+# so it is its own workspace and stays out of the stable workspace builds.
+[workspace]
+members = ["."]
+
+[dependencies]
+arbitrary = { version = "1.4.2", features = ["derive"] }
+base64 = "0.23.1"
+libfuzzer-sys = "0.4.13"
+nitor-vault = { path = "../rust" }
+serde_json = "1.0.157"
+
+[[bin]]
+name = "decrypt"
+path = "fuzz_targets/decrypt.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "encrypt_round_trip"
+path = "fuzz_targets/encrypt_round_trip.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "value_base64"
+path = "fuzz_targets/value_base64.rs"
+test = false
+doc = false
+bench = false
