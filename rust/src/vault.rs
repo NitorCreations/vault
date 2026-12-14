@@ -312,7 +312,17 @@ impl Vault {
         }
     }
 
-    /// Store encrypted data with given key name in S3
+    /// Store encrypted data with given key name in S3.
+    ///
+    /// Writes the data key, ciphertext, and metadata objects concurrently and waits for all three.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the vault has no KMS key, generating the data key or encrypting fails,
+    /// or any of the three S3 writes fails.
+    /// When only some of the writes fail, returns [`VaultError::StoreIncompleteError`]
+    /// with the first failure as its source,
+    /// since the secret may then mix new and old objects and fail to decrypt.
     pub async fn store(&self, name: &str, data: &[u8]) -> Result<(), VaultError> {
         let key = &self.full_key_name(name);
         let EncryptedData {
@@ -326,9 +336,9 @@ impl Vault {
         let put_key = self.put_s3_object(keys.key, ByteStream::from(data_key));
         let put_meta = self.put_s3_object(keys.meta, ByteStream::from(meta.into_bytes()));
 
-        tokio::try_join!(put_cipher, put_key, put_meta)?;
+        let results = tokio::join!(put_cipher, put_key, put_meta);
 
-        Ok(())
+        combine_put_results(key, results.into())
     }
 
     /// Delete data in S3 for given key name.
@@ -552,6 +562,33 @@ impl fmt::Display for Vault {
     }
 }
 
+/// Combine the results of writing the objects of the secret with the given full name.
+///
+/// Returns the first failure as is when every write failed,
+/// and wraps it in [`VaultError::StoreIncompleteError`] when some writes succeeded,
+/// because the secret is then left with a mix of new and old objects.
+fn combine_put_results<T>(
+    full_name: &str,
+    results: [Result<T, VaultError>; 3],
+) -> Result<(), VaultError> {
+    let mut any_succeeded = false;
+    let mut first_error = None;
+    for result in results {
+        match result {
+            Ok(_) => any_succeeded = true,
+            Err(error) => first_error = first_error.or(Some(error)),
+        }
+    }
+    match first_error {
+        None => Ok(()),
+        Some(source) if any_succeeded => Err(VaultError::StoreIncompleteError {
+            name: full_name.to_owned(),
+            source: Box::new(source),
+        }),
+        Some(source) => Err(source),
+    }
+}
+
 #[cfg(test)]
 mod test_support {
     use aws_config::{BehaviorVersion, SdkConfig};
@@ -720,5 +757,143 @@ mod test_vault_delete {
             "S3 failed to delete objects: secret.meta (AccessDenied)"
         );
         assert_eq!(http_client.actual_requests().count(), 2);
+    }
+}
+
+#[cfg(test)]
+mod test_vault_store {
+    use std::sync::{Arc, Mutex};
+
+    use aws_sdk_s3::config::http::HttpResponse;
+    use aws_sdk_s3::primitives::SdkBody;
+    use aws_smithy_http_client::test_util::infallible_client_fn;
+
+    use super::test_support::{TEST_BUCKET, TEST_STACK, test_vault};
+    use super::*;
+
+    /// Vault KMS key ARN used in the tests.
+    const TEST_KEY_ARN: &str =
+        "arn:aws:kms:eu-west-1:123456789012:key/00000000-0000-0000-0000-000000000000";
+
+    /// KMS `GenerateDataKey` response with a 32 byte plaintext data key.
+    const GENERATE_DATA_KEY_RESULT: &str = concat!(
+        r#"{"CiphertextBlob":"ZW5jcnlwdGVkIGRhdGEga2V5","#,
+        r#""KeyId":"arn:aws:kms:eu-west-1:123456789012:key/00000000-0000-0000-0000-000000000000","#,
+        r#""Plaintext":"AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8="}"#
+    );
+
+    /// S3 error response body that denies a `PutObject` request.
+    const ACCESS_DENIED_RESULT: &str = concat!(
+        r#"<?xml version="1.0" encoding="UTF-8"?>"#,
+        "<Error><Code>AccessDenied</Code><Message>Access Denied</Message></Error>"
+    );
+
+    /// Build a `Vault` whose KMS calls succeed and whose S3 PUTs fail for the object keys
+    /// that end with one of the given suffixes.
+    ///
+    /// The responses depend only on the request, not on the order the concurrent PUTs arrive in.
+    /// The returned list collects the path of every S3 request.
+    fn vault_failing_puts(
+        failing_suffixes: &'static [&'static str],
+    ) -> (Vault, Arc<Mutex<Vec<String>>>) {
+        let s3_paths = Arc::new(Mutex::new(Vec::new()));
+        let recorded_paths = Arc::clone(&s3_paths);
+        let http_client = infallible_client_fn(move |request| {
+            let host = request.uri().host().unwrap_or_default().to_owned();
+            let path = request.uri().path().to_owned();
+            let (status, body) = if host.starts_with("kms.") {
+                (200, GENERATE_DATA_KEY_RESULT)
+            } else {
+                let failed = failing_suffixes.iter().any(|suffix| path.ends_with(suffix));
+                recorded_paths.lock().unwrap().push(path);
+                if failed {
+                    (403, ACCESS_DENIED_RESULT)
+                } else {
+                    (200, "")
+                }
+            };
+            HttpResponse::new(status.try_into().unwrap(), SdkBody::from(body))
+                .try_into_http1x()
+                .unwrap()
+        });
+        let params = CloudFormationParams::new(
+            TEST_BUCKET.to_string(),
+            Some(TEST_KEY_ARN.to_string()),
+            TEST_STACK.to_string(),
+        );
+        (test_vault(http_client, params), s3_paths)
+    }
+
+    #[test]
+    fn combine_put_results_accepts_all_successes() {
+        assert!(combine_put_results("secret", [Ok(()), Ok(()), Ok(())]).is_ok());
+    }
+
+    #[test]
+    fn combine_put_results_wraps_first_failure_after_a_success() {
+        let error = combine_put_results(
+            "prefix/secret",
+            [
+                Ok(()),
+                Err(VaultError::S3NoContentsError),
+                Err(VaultError::KeyDoesNotExistError),
+            ],
+        )
+        .unwrap_err();
+
+        let VaultError::StoreIncompleteError { name, source } = error else {
+            panic!("expected StoreIncompleteError, got {error:?}");
+        };
+        assert_eq!(name, "prefix/secret");
+        assert!(matches!(*source, VaultError::S3NoContentsError));
+    }
+
+    #[test]
+    fn combine_put_results_returns_first_failure_when_all_fail() {
+        let error = combine_put_results::<()>(
+            "secret",
+            [
+                Err(VaultError::S3NoContentsError),
+                Err(VaultError::KeyDoesNotExistError),
+                Err(VaultError::NoRegionError),
+            ],
+        )
+        .unwrap_err();
+
+        assert!(matches!(error, VaultError::S3NoContentsError));
+    }
+
+    #[tokio::test]
+    async fn store_writes_every_object() {
+        let (vault, s3_paths) = vault_failing_puts(&[]);
+
+        Box::pin(vault.store("secret", b"value")).await.unwrap();
+
+        assert_eq!(s3_paths.lock().unwrap().len(), 3);
+    }
+
+    #[tokio::test]
+    async fn store_reports_secret_left_incomplete_by_one_failed_put() {
+        let (vault, s3_paths) = vault_failing_puts(&[".key"]);
+
+        let error = Box::pin(vault.store("secret", b"value")).await.unwrap_err();
+
+        let VaultError::StoreIncompleteError { name, source } = &error else {
+            panic!("expected StoreIncompleteError, got {error:?}");
+        };
+        assert_eq!(name, "secret");
+        assert!(matches!(**source, VaultError::S3PutObjectError(_)));
+        assert!(!error.to_string().contains("value"));
+        assert_eq!(s3_paths.lock().unwrap().len(), 3);
+    }
+
+    #[tokio::test]
+    async fn store_returns_put_error_when_every_put_fails() {
+        let (vault, s3_paths) = vault_failing_puts(&[".key", ".aesgcm.encrypted", ".meta"]);
+
+        let error = Box::pin(vault.store("secret", b"value")).await.unwrap_err();
+
+        assert!(matches!(error, VaultError::S3PutObjectError(_)));
+        assert_eq!(s3_paths.lock().unwrap().len(), 3);
     }
 }

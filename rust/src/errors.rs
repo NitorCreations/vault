@@ -72,6 +72,14 @@ pub enum VaultError {
     S3GetObjectBodyError,
     #[error("Failed putting object to S3")]
     S3PutObjectError(Box<SdkError<PutObjectError>>),
+    #[error(
+        "Storing secret '{name}' wrote only some of its objects, so the secret may be unreadable. Store it again"
+    )]
+    StoreIncompleteError {
+        name: String,
+        #[source]
+        source: Box<Self>,
+    },
     #[error("Failed to list S3 objects")]
     S3ListObjectsError(Box<SdkError<ListObjectsV2Error>>),
     #[error("Failed to build S3 object")]
