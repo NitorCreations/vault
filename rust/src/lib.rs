@@ -184,3 +184,40 @@ async fn get_aws_config_from_credentials(
 fn get_region_provider(region: Option<String>) -> RegionProviderChain {
     RegionProviderChain::first_try(region.map(Region::new)).or_default_provider()
 }
+
+#[cfg(test)]
+mod test_object_names {
+    use super::*;
+
+    #[test]
+    fn names_the_three_objects_of_a_secret() {
+        let keys = S3DataKeys::new("prefix/secret");
+        assert_eq!(
+            keys.as_array(),
+            [
+                "prefix/secret.key",
+                "prefix/secret.aesgcm.encrypted",
+                "prefix/secret.meta"
+            ]
+        );
+    }
+
+    #[test]
+    fn builds_object_identifiers_for_every_object() {
+        let identifiers = S3DataKeys::new("secret").to_object_identifiers().unwrap();
+        let keys: Vec<&str> = identifiers.iter().map(ObjectIdentifier::key).collect();
+        assert_eq!(
+            keys,
+            ["secret.key", "secret.aesgcm.encrypted", "secret.meta"]
+        );
+    }
+
+    #[test]
+    fn reads_environment_variables() {
+        assert!(get_env_variable("PATH").is_some_and(|path| !path.is_empty()));
+        assert_eq!(
+            get_env_variable("NITOR_VAULT_TEST_VARIABLE_THAT_IS_NEVER_SET"),
+            None
+        );
+    }
+}

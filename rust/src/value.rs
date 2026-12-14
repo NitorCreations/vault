@@ -359,3 +359,18 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+mod test_output {
+    use super::Value;
+
+    #[test]
+    fn writes_value_bytes_to_file() {
+        let path = std::env::temp_dir().join(format!("nitor-vault-output-{}", std::process::id()));
+        let bytes = vec![0xff, 0x00, b'a'];
+        Value::Binary(bytes.clone()).output_to_file(&path).unwrap();
+        let written = std::fs::read(&path).unwrap();
+        std::fs::remove_file(&path).unwrap();
+        assert_eq!(written, bytes);
+    }
+}
