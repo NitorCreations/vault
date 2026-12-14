@@ -68,16 +68,16 @@ repos:
       - id: rust-fmt
         name: rust format
         description: Run cargo fmt on files included in the commit. rustfmt should be installed before-hand.
-        entry: bash -c 'cd rust && cargo fmt; cd ../python-pyo3 && cargo fmt'
+        entry: bash -c 'cargo fmt --all && cd fuzz && cargo fmt'
         pass_filenames: false
         types: [file, rust]
         language: system
-        files: ^(rust|python-pyo3)/
+        files: ^(rust|python-pyo3|fuzz)/
 
       - id: rust-clippy
         name: rust lint
         description: Run cargo clippy on files included in the commit. clippy should be installed before-hand.
-        entry: bash -c 'cd rust && cargo clippy -- -Dwarnings && cd ../python-pyo3 && cargo clippy -- -Dwarnings'
+        entry: cargo clippy --workspace --all-targets -- -Dwarnings
         pass_filenames: false
         types: [file, rust]
         language: system
