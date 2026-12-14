@@ -67,7 +67,7 @@ This requires a [Rust toolchain](https://rustup.rs/) to be able to build the Rus
 From the repo root:
 
 ```shell
-cd python-pyo3
+cd python
 pip install .
 # or with uv
 uv pip install .
@@ -144,9 +144,9 @@ Run Python CLI:
 
 ```shell
 # uv
-uv run python/n_vault/cli.py -h
+uv run n_vault/cli.py -h
 # venv
-python3 python/n_vault/cli.py -h
+python3 n_vault/cli.py -h
 ```
 
 Install and run vault inside virtual env:

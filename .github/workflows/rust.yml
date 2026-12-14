@@ -14,7 +14,7 @@ on:
       - "fuzz.sh"
       - "fuzz/Cargo.lock"
       - "fuzz/Cargo.toml"
-      - "python-pyo3/Cargo.toml"
+      - "python/Cargo.toml"
       - "rust/Cargo.toml"
   pull_request:
     paths:
@@ -26,7 +26,7 @@ on:
       - "fuzz.sh"
       - "fuzz/Cargo.lock"
       - "fuzz/Cargo.toml"
-      - "python-pyo3/Cargo.toml"
+      - "python/Cargo.toml"
       - "rust/Cargo.toml"
 
 # Cancel previous runs for PRs but not pushes to main

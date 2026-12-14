@@ -28,28 +28,28 @@ repos:
     hooks:
       - id: ruff-format
         name: Python format
-        description: Run ruff format on Python files included in the commit, with the python-pyo3/pyproject.toml settings.
-        entry: uv run --project python-pyo3 --frozen ruff format --force-exclude
+        description: Run ruff format on Python files included in the commit, with the python/pyproject.toml settings.
+        entry: uv run --project python --frozen ruff format --force-exclude
         types_or: [python, pyi]
         language: system
-        files: ^python-pyo3/
+        files: ^python/
 
       # After ruff format, because both rewrite the same Python files.
       - id: ruff-check
         name: Python lint
         description: Run ruff check with fixes on Python files included in the commit.
-        entry: uv run --project python-pyo3 --frozen ruff check --fix --force-exclude
+        entry: uv run --project python --frozen ruff check --fix --force-exclude
         types_or: [python, pyi]
         language: system
-        files: ^python-pyo3/
+        files: ^python/
 
-      # Runs from python-pyo3 so uv builds the maturin extension into that project's environment.
+      # Runs from the python directory so uv builds the maturin extension into that project's environment.
       - id: ty-check
         name: Python typecheck
-        description: Run ty across the python-pyo3 project with its pyproject.toml settings.
-        entry: uv run --directory python-pyo3 --frozen ty check --force-exclude
+        description: Run ty across the Python project with its pyproject.toml settings.
+        entry: uv run --directory python --frozen ty check --force-exclude
         pass_filenames: false
-        files: '^python-pyo3/(.*\.pyi?|pyproject\.toml|uv\.lock)$'
+        files: '^python/(.*\.pyi?|pyproject\.toml|uv\.lock)$'
         language: system
 
       - id: shfmt
@@ -72,7 +72,7 @@ repos:
         pass_filenames: false
         types: [file, rust]
         language: system
-        files: ^(rust|python-pyo3|fuzz)/
+        files: ^(rust|python|fuzz)/
 
       - id: rust-clippy
         name: rust lint
@@ -81,7 +81,7 @@ repos:
         pass_filenames: false
         types: [file, rust]
         language: system
-        files: ^(rust|python-pyo3)/
+        files: ^(rust|python)/
 
       - id: gofmt
         name: go format

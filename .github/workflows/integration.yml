@@ -81,7 +81,7 @@ jobs:
             --release
             --out dist
             --find-interpreter
-            --manifest-path python-pyo3/Cargo.toml
+            --manifest-path python/Cargo.toml
 
       - name: Upload wheel
         uses: actions/upload-artifact@v7
