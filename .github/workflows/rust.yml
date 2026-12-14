@@ -10,6 +10,10 @@ on:
       - "**.rs"
       - "Cargo.lock"
       - "Cargo.toml"
+      - "clippy.toml"
+      - "fuzz.sh"
+      - "fuzz/Cargo.lock"
+      - "fuzz/Cargo.toml"
       - "python-pyo3/Cargo.toml"
       - "rust/Cargo.toml"
   pull_request:
@@ -18,6 +22,10 @@ on:
       - "**.rs"
       - "Cargo.lock"
       - "Cargo.toml"
+      - "clippy.toml"
+      - "fuzz.sh"
+      - "fuzz/Cargo.lock"
+      - "fuzz/Cargo.toml"
       - "python-pyo3/Cargo.toml"
       - "rust/Cargo.toml"
 
@@ -50,13 +58,13 @@ jobs:
       - uses: Swatinem/rust-cache@v2.9.3
 
       - name: Build
-        run: cargo build
+        run: cargo build --locked
 
       - name: Run tests
-        run: cargo test --no-fail-fast
+        run: cargo test --locked --no-fail-fast
 
       - name: Lint
-        run: cargo clippy -- -Dwarnings
+        run: cargo clippy --workspace --all-targets --locked -- -Dwarnings
 
   format:
     runs-on: ubuntu-latest
@@ -71,4 +79,30 @@ jobs:
           components: rustfmt
 
       - name: Check formatting
-        run: cargo fmt --check --verbose
+        run: cargo fmt --all --check --verbose
+
+      - name: Check fuzz target formatting
+        working-directory: fuzz
+        run: cargo fmt --check
+
+  fuzz:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+
+      - name: Set up Rust toolchain
+        uses: dtolnay/rust-toolchain@v1
+        with:
+          toolchain: nightly
+
+      - uses: Swatinem/rust-cache@v2.9.3
+        with:
+          workspaces: fuzz
+
+      - name: Install cargo-fuzz
+        run: cargo install --locked cargo-fuzz
+
+      - name: Fuzz
+        working-directory: .
+        run: ./fuzz.sh --require --fuzz-time 60
