@@ -138,7 +138,8 @@ static TEMPLATE_STRING: LazyLock<String> = LazyLock::new(|| {
             }
           ]
         },
-        "Description": "Key for encrypting / decrypting secrets"
+        "Description": "Key for encrypting / decrypting secrets",
+        "EnableKeyRotation": true
       }
     },
     "vaultBucket": {
@@ -146,6 +147,12 @@ static TEMPLATE_STRING: LazyLock<String> = LazyLock::new(|| {
       "Properties": {
         "BucketName": {
           "Ref": "paramBucketName"
+        },
+        "PublicAccessBlockConfiguration": {
+          "BlockPublicAcls": true,
+          "BlockPublicPolicy": true,
+          "IgnorePublicAcls": true,
+          "RestrictPublicBuckets": true
         }
       }
     },
@@ -581,6 +588,12 @@ static TEMPLATE_STRING: LazyLock<String> = LazyLock::new(|| {
         )
 });
 
+/// Parse the template JSON for the test modules.
+#[cfg(test)]
+fn parsed_template() -> serde_json::Value {
+    serde_json::from_str(template()).expect("Template should be valid JSON")
+}
+
 #[cfg(test)]
 mod test {
     use super::*;
@@ -607,10 +620,6 @@ mod test {
 #[cfg(test)]
 mod test_decrypter {
     use super::*;
-
-    fn parsed_template() -> serde_json::Value {
-        serde_json::from_str(template()).expect("Template should be valid JSON")
-    }
 
     fn decrypter_code(template: &serde_json::Value) -> String {
         let join =
@@ -684,5 +693,34 @@ mod test_decrypter {
             template["Outputs"]["vaultStackVersion"]["Value"],
             VAULT_STACK_VERSION.to_string()
         );
+    }
+}
+
+#[cfg(test)]
+mod test_resources {
+    use super::*;
+
+    #[test]
+    fn kms_key_enables_key_rotation() {
+        let template = parsed_template();
+        let kms_key = &template["Resources"]["kmsKey"];
+        assert_eq!(kms_key["Type"], "AWS::KMS::Key");
+        assert_eq!(kms_key["Properties"]["EnableKeyRotation"], true);
+    }
+
+    #[test]
+    fn vault_bucket_blocks_public_access() {
+        let template = parsed_template();
+        let bucket = &template["Resources"]["vaultBucket"];
+        assert_eq!(bucket["Type"], "AWS::S3::Bucket");
+        let block = &bucket["Properties"]["PublicAccessBlockConfiguration"];
+        for setting in [
+            "BlockPublicAcls",
+            "BlockPublicPolicy",
+            "IgnorePublicAcls",
+            "RestrictPublicBuckets",
+        ] {
+            assert_eq!(block[setting], true, "{setting} should be true");
+        }
     }
 }
