@@ -3,10 +3,6 @@
 
 use std::fmt;
 
-use aes_gcm::aead::consts::U12;
-use aes_gcm::aead::{Aead, Payload};
-use aes_gcm::aes::Aes256;
-use aes_gcm::{AesGcm, KeyInit, Nonce};
 use aws_config::Region;
 use aws_sdk_cloudformation::Client as CloudFormationClient;
 use aws_sdk_cloudformation::types::{Capability, Parameter, StackStatus};
@@ -18,15 +14,14 @@ use aws_sdk_s3::operation::put_object::PutObjectOutput;
 use aws_sdk_s3::primitives::ByteStream;
 use aws_sdk_s3::types::Delete;
 use aws_sdk_sts::Client as stsClient;
-use base64::Engine;
-use rand::RngExt;
 
-use crate::cloudformation;
 use crate::cloudformation::{CloudFormationParams, CloudFormationStackData};
+use crate::crypto::EncryptedValue;
 use crate::errors::VaultError;
 use crate::template::{VAULT_STACK_VERSION, template};
 use crate::value::Value;
-use crate::{CreateStackResult, EncryptObject, Meta, S3DataKeys, UpdateStackResult, VaultConfig};
+use crate::{CreateStackResult, S3DataKeys, UpdateStackResult, VaultConfig};
+use crate::{cloudformation, crypto};
 
 /// Vault implementation that initializes a vault instance and handles all the vault operations.
 #[derive(Debug)]
@@ -41,6 +36,15 @@ pub struct Vault {
     cf: CloudFormationClient,
     kms: KmsClient,
     s3: S3Client,
+}
+
+/// Encrypted secret and the KMS encrypted data key needed to decrypt it.
+#[derive(Debug)]
+struct EncryptedData {
+    /// Data key encrypted with the vault KMS key.
+    data_key: Vec<u8>,
+    /// AES-GCM ciphertext and metadata.
+    value: EncryptedValue,
 }
 
 impl Vault {
@@ -81,13 +85,11 @@ impl Vault {
             .unwrap_or_else(|| "vault".to_string());
         let bucket = bucket.or_else(|| crate::get_env_variable("VAULT_BUCKET"));
         let key = key.or_else(|| crate::get_env_variable("VAULT_KEY"));
-        let mut prefix = prefix
-            .or_else(|| crate::get_env_variable("VAULT_PREFIX"))
-            .unwrap_or_default();
-
-        if !prefix.is_empty() && !prefix.ends_with('/') {
-            prefix.push('/');
-        }
+        let prefix = crate::normalize_prefix(
+            prefix
+                .or_else(|| crate::get_env_variable("VAULT_PREFIX"))
+                .unwrap_or_default(),
+        );
 
         let cf_client = CloudFormationClient::new(&config);
         let cloudformation_params = if let (Some(bucket), Some(key)) = (bucket, key) {
@@ -266,15 +268,11 @@ impl Vault {
         Ok(output
             .contents()
             .iter()
-            .filter_map(|object| -> Option<String> {
-                object.key().and_then(|key| {
-                    if key.ends_with(".aesgcm.encrypted") {
-                        key.strip_suffix(".aesgcm.encrypted")
-                            .map(std::borrow::ToOwned::to_owned)
-                    } else {
-                        None
-                    }
-                })
+            .filter_map(|object| {
+                object
+                    .key()
+                    .and_then(crate::secret_name_from_object_key)
+                    .map(ToOwned::to_owned)
             })
             .collect::<Vec<_>>())
     }
@@ -294,7 +292,7 @@ impl Vault {
             .s3
             .head_object()
             .bucket(self.cloudformation_params.bucket_name.clone())
-            .key(format!("{name}.key"))
+            .key(S3DataKeys::new(&name).key)
             .send()
             .await
         {
@@ -314,15 +312,17 @@ impl Vault {
 
     /// Store encrypted data with given key name in S3
     pub async fn store(&self, name: &str, data: &[u8]) -> Result<(), VaultError> {
-        let encrypted = self.encrypt(data).await?;
+        let EncryptedData {
+            data_key,
+            value: EncryptedValue { ciphertext, meta },
+        } = self.encrypt(data).await?;
 
         let key = &self.full_key_name(name);
         let keys = S3DataKeys::new(key);
 
-        let put_cipher =
-            self.put_s3_object(keys.cipher, ByteStream::from(encrypted.aes_gcm_ciphertext));
-        let put_key = self.put_s3_object(keys.key, ByteStream::from(encrypted.data_key));
-        let put_meta = self.put_s3_object(keys.meta, ByteStream::from(encrypted.meta.into_bytes()));
+        let put_cipher = self.put_s3_object(keys.cipher, ByteStream::from(ciphertext));
+        let put_key = self.put_s3_object(keys.key, ByteStream::from(data_key));
+        let put_meta = self.put_s3_object(keys.meta, ByteStream::from(meta.into_bytes()));
 
         tokio::try_join!(put_cipher, put_key, put_meta)?;
 
@@ -386,37 +386,15 @@ impl Vault {
         }
     }
 
+    /// Decrypt the data key with KMS and use it to decrypt the AES-GCM ciphertext.
     async fn lookup_aesgcm_data(
         &self,
         data_key: &[u8],
-        cipher_text: &Vec<u8>,
-        meta_add: &Vec<u8>,
+        cipher_text: &[u8],
+        meta: &[u8],
     ) -> Result<Value, VaultError> {
-        let meta: Meta = serde_json::from_slice(meta_add)?;
-        let cipher: AesGcm<Aes256, U12> =
-            AesGcm::new_from_slice(self.direct_decrypt(data_key).await?.as_slice())?;
-        let nonce = base64::engine::general_purpose::STANDARD.decode(meta.nonce)?;
-        // TODO remove deprecated allow once library has been updated
-        // https://github.com/RustCrypto/traits/issues/2036
-        #[expect(
-            deprecated,
-            reason = "aes-gcm has no replacement for `Nonce::from_slice` yet"
-        )]
-        let nonce = Nonce::from_slice(nonce.as_slice());
-        let decrypted_bytes = cipher
-            .decrypt(
-                nonce,
-                Payload {
-                    msg: cipher_text,
-                    aad: meta_add,
-                },
-            )
-            .map_err(|_| VaultError::NonceDecryptError)?;
-
-        match String::from_utf8(decrypted_bytes) {
-            Ok(valid_string) => Ok(Value::Utf8(valid_string)),
-            Err(from_utf8_error) => Ok(Value::Binary(from_utf8_error.into_bytes())),
-        }
+        let plaintext_key = self.direct_decrypt(data_key).await?;
+        crypto::decrypt(&plaintext_key, cipher_text, meta)
     }
 
     /// Decrypt data with KMS.
@@ -486,8 +464,8 @@ impl Vault {
         Ok(body.to_vec())
     }
 
-    /// Encrypt data
-    async fn encrypt(&self, data: &[u8]) -> Result<EncryptObject, VaultError> {
+    /// Generate a new KMS data key and encrypt the data with it.
+    async fn encrypt(&self, data: &[u8]) -> Result<EncryptedData, VaultError> {
         let key = self
             .cloudformation_params
             .key_arn
@@ -506,18 +484,7 @@ impl Vault {
             .plaintext()
             .ok_or(VaultError::KmsDataKeyPlainTextMissingError)?;
 
-        let aesgcm_cipher: AesGcm<Aes256, U12> = AesGcm::new_from_slice(plaintext.as_ref())?;
-        let nonce = Self::create_random_nonce();
-        let meta = Meta::aesgcm(&nonce).to_json()?;
-        let aes_gcm_ciphertext = aesgcm_cipher
-            .encrypt(
-                &nonce,
-                Payload {
-                    msg: data,
-                    aad: meta.as_bytes(),
-                },
-            )
-            .map_err(|_| VaultError::CiphertextEncryptionError)?;
+        let value = crypto::encrypt(plaintext.as_ref(), crypto::random_nonce(), data)?;
 
         let data_key = key_dict
             .ciphertext_blob()
@@ -525,11 +492,7 @@ impl Vault {
             .to_owned()
             .into_inner();
 
-        Ok(EncryptObject {
-            data_key,
-            aes_gcm_ciphertext,
-            meta,
-        })
+        Ok(EncryptedData { data_key, value })
     }
 
     /// Send PUT request with the given byte data.
@@ -557,14 +520,6 @@ impl Vault {
         } else {
             format!("{}{}", self.prefix, name)
         }
-    }
-
-    #[inline]
-    fn create_random_nonce() -> Nonce<U12> {
-        let mut nonce: [u8; 12] = [0; 12];
-        let mut rng = rand::rng();
-        rng.fill(&mut nonce);
-        Nonce::from(nonce)
     }
 }
 

@@ -77,6 +77,8 @@ pub enum VaultError {
     S3NoContentsError,
     #[error("Failed getting region")]
     NoRegionError,
+    #[error("Nonce in secret metadata has {length} bytes, expected 12")]
+    InvalidMetaNonceLengthError { length: usize },
     #[error("Failed parsing Nonce from base64")]
     NonceParseError(#[from] base64::DecodeError),
     #[error("Failed to read file: {0}")]

@@ -1,6 +1,7 @@
 pub mod args;
 pub mod cli;
 pub mod cloudformation;
+pub mod crypto;
 pub mod errors;
 
 mod template;
@@ -17,11 +18,16 @@ use aws_config::meta::region::RegionProviderChain;
 use aws_config::{Region, SdkConfig};
 use aws_sdk_s3::types::ObjectIdentifier;
 use aws_sdk_sts::config::Credentials;
-use base64::Engine;
-use serde::{Deserialize, Serialize};
 
 use crate::cloudformation::CloudFormationStackData;
 use crate::errors::VaultError;
+
+/// Object name suffix of the KMS encrypted data key of a secret.
+const DATA_KEY_SUFFIX: &str = ".key";
+/// Object name suffix of the AES-GCM ciphertext of a secret.
+const CIPHERTEXT_SUFFIX: &str = ".aesgcm.encrypted";
+/// Object name suffix of the metadata JSON of a secret.
+const META_SUFFIX: &str = ".meta";
 
 /// Result data for initializing a new vault stack.
 #[derive(Debug, Clone)]
@@ -64,19 +70,6 @@ pub struct VaultConfig {
     pub iam_secret: Option<String>,
 }
 
-#[derive(Debug, Clone)]
-pub(crate) struct EncryptObject {
-    data_key: Vec<u8>,
-    aes_gcm_ciphertext: Vec<u8>,
-    meta: String,
-}
-
-#[derive(Debug, Serialize, Deserialize)]
-pub(crate) struct Meta {
-    alg: String,
-    nonce: String,
-}
-
 /// S3 object identifier names for a single value.
 #[derive(Debug, Clone)]
 pub(crate) struct S3DataKeys {
@@ -85,33 +78,12 @@ pub(crate) struct S3DataKeys {
     meta: String,
 }
 
-impl Meta {
-    #[must_use]
-    fn new(algorithm: &str, nonce: &[u8]) -> Self {
-        Self {
-            alg: algorithm.to_owned(),
-            nonce: base64::engine::general_purpose::STANDARD.encode(nonce),
-        }
-    }
-
-    /// Shorthand to initialize new Meta with AES-GCM algorithm.
-    #[must_use]
-    fn aesgcm(nonce: &[u8]) -> Self {
-        Self::new("AESGCM", nonce)
-    }
-
-    /// Serialize Meta to JSON string.
-    fn to_json(&self) -> serde_json::Result<String> {
-        serde_json::to_string(&self)
-    }
-}
-
 impl S3DataKeys {
     fn new(name: &str) -> Self {
         Self {
-            key: format!("{name}.key"),
-            cipher: format!("{name}.aesgcm.encrypted"),
-            meta: format!("{name}.meta"),
+            key: format!("{name}{DATA_KEY_SUFFIX}"),
+            cipher: format!("{name}{CIPHERTEXT_SUFFIX}"),
+            meta: format!("{name}{META_SUFFIX}"),
         }
     }
 
@@ -139,6 +111,23 @@ impl S3DataKeys {
 #[must_use]
 pub fn get_env_variable(name: &str) -> Option<String> {
     std::env::var(name).ok()
+}
+
+/// Return the secret name for an S3 object key that holds a secret's ciphertext.
+///
+/// Returns `None` for the data key, metadata, and any unrelated objects in the bucket.
+#[must_use]
+pub fn secret_name_from_object_key(object_key: &str) -> Option<&str> {
+    object_key.strip_suffix(CIPHERTEXT_SUFFIX)
+}
+
+/// Return the key name prefix with a trailing `/`, or an empty string when no prefix is used.
+#[must_use]
+pub fn normalize_prefix(mut prefix: String) -> String {
+    if !prefix.is_empty() && !prefix.ends_with('/') {
+        prefix.push('/');
+    }
+    prefix
 }
 
 /// Get AWS SDK config from optional arguments.
