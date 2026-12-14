@@ -16,7 +16,7 @@ pub use crate::vault::Vault;
 
 use aws_config::meta::region::RegionProviderChain;
 use aws_config::{Region, SdkConfig};
-use aws_sdk_s3::types::ObjectIdentifier;
+use aws_sdk_s3::types::{Error as S3Error, ObjectIdentifier};
 use aws_sdk_sts::config::Credentials;
 
 use crate::cloudformation::CloudFormationStackData;
@@ -28,6 +28,8 @@ const DATA_KEY_SUFFIX: &str = ".key";
 const CIPHERTEXT_SUFFIX: &str = ".aesgcm.encrypted";
 /// Object name suffix of the metadata JSON of a secret.
 const META_SUFFIX: &str = ".meta";
+/// Placeholder for an object key or error code missing from an S3 `DeleteObjects` error entry.
+const UNKNOWN_S3_ERROR_FIELD: &str = "unknown";
 
 /// Result data for initializing a new vault stack.
 #[derive(Debug, Clone)]
@@ -104,6 +106,33 @@ impl S3DataKeys {
             })
             .collect()
     }
+}
+
+/// Return an error naming every object that a `DeleteObjects` request failed to delete.
+///
+/// S3 reports per-object failures in the response body of a successful request,
+/// so the caller passes the `errors()` of the `DeleteObjects` output here.
+/// The error lists each object key with its S3 error code and leaves out the messages.
+///
+/// # Errors
+///
+/// Returns `VaultError::S3DeleteObjectsPartialError` when the list is not empty.
+pub(crate) fn check_delete_objects_errors(errors: &[S3Error]) -> Result<(), VaultError> {
+    if errors.is_empty() {
+        return Ok(());
+    }
+    let failures = errors
+        .iter()
+        .map(|error| {
+            format!(
+                "{} ({})",
+                error.key().unwrap_or(UNKNOWN_S3_ERROR_FIELD),
+                error.code().unwrap_or(UNKNOWN_S3_ERROR_FIELD)
+            )
+        })
+        .collect::<Vec<_>>()
+        .join(", ");
+    Err(VaultError::S3DeleteObjectsPartialError { failures })
 }
 
 /// Return possible env variable value as Option.
@@ -218,6 +247,52 @@ mod test_object_names {
         assert_eq!(
             get_env_variable("NITOR_VAULT_TEST_VARIABLE_THAT_IS_NEVER_SET"),
             None
+        );
+    }
+}
+
+#[cfg(test)]
+mod test_delete_objects_errors {
+    use super::*;
+
+    fn s3_error(key: &str, code: &str) -> S3Error {
+        S3Error::builder()
+            .key(key)
+            .code(code)
+            .message("message that is not reported")
+            .build()
+    }
+
+    #[test]
+    fn accepts_an_empty_error_list() {
+        assert!(check_delete_objects_errors(&[]).is_ok());
+    }
+
+    #[test]
+    fn marks_missing_key_and_code_as_unknown() {
+        let errors = [S3Error::builder().build()];
+        assert_eq!(
+            check_delete_objects_errors(&errors)
+                .unwrap_err()
+                .to_string(),
+            "S3 failed to delete objects: unknown (unknown)"
+        );
+    }
+
+    #[test]
+    fn names_every_failed_key_and_code() {
+        let errors = [
+            s3_error("secret.key", "AccessDenied"),
+            s3_error("secret.meta", "InternalError"),
+        ];
+        let error = check_delete_objects_errors(&errors).unwrap_err();
+        assert!(matches!(
+            error,
+            VaultError::S3DeleteObjectsPartialError { .. }
+        ));
+        assert_eq!(
+            error.to_string(),
+            "S3 failed to delete objects: secret.key (AccessDenied), secret.meta (InternalError)"
         );
     }
 }

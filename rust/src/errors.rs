@@ -78,6 +78,8 @@ pub enum VaultError {
     S3BuildObjectError(#[from] BuildError),
     #[error("Failed to delete S3 objects")]
     S3DeleteObjectsError(Box<SdkError<DeleteObjectsError>>),
+    #[error("S3 failed to delete objects: {failures}")]
+    S3DeleteObjectsPartialError { failures: String },
     #[error("No contents found from S3")]
     S3NoContentsError,
     #[error("Failed getting region")]
