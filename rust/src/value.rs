@@ -31,8 +31,10 @@ impl Value {
     /// and return the corresponding enum value.
     #[must_use]
     pub fn new(bytes: Vec<u8>) -> Self {
-        #[allow(clippy::option_if_let_else)]
-        // ^using `map_or` would require cloning buffer
+        #[expect(
+            clippy::option_if_let_else,
+            reason = "`map_or` would need to clone the buffer"
+        )]
         match std::str::from_utf8(&bytes) {
             Ok(valid_utf8) => Self::Utf8(valid_utf8.to_string()),
             Err(_) => Self::Binary(bytes),
@@ -58,8 +60,10 @@ impl Value {
     /// Otherwise, return `Value::Binary`.
     #[must_use]
     pub fn from_possibly_base64_encoded(value: String) -> Self {
-        #[allow(clippy::option_if_let_else)]
-        // ^using `map_or` would require cloning buffer
+        #[expect(
+            clippy::option_if_let_else,
+            reason = "`map_or` would need to clone the buffer"
+        )]
         base64::engine::general_purpose::STANDARD
             .decode(&value)
             .map_or(
@@ -98,8 +102,10 @@ impl Value {
         drop(stdin_lock);
 
         // Try to convert the raw bytes to a UTF-8 string
-        #[allow(clippy::option_if_let_else)]
-        // ^using `map_or` would require cloning buffer
+        #[expect(
+            clippy::option_if_let_else,
+            reason = "`map_or` would need to clone the buffer"
+        )]
         match std::str::from_utf8(&bytes) {
             Ok(valid_utf8) => Ok(Self::Utf8(valid_utf8.trim().to_string())),
             Err(_) => Ok(Self::Binary(bytes)),

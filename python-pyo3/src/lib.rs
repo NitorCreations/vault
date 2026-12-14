@@ -1,3 +1,8 @@
+//! Python bindings for the `nitor_vault` Rust library.
+//!
+//! Exposes the vault operations as the `n_vault.nitor_vault_rs` extension module through `PyO3`,
+//! running the async Rust API on a shared Tokio runtime.
+
 use std::borrow::Cow;
 use std::sync::LazyLock;
 
@@ -10,6 +15,11 @@ use nitor_vault::cloudformation::CloudFormationStackData;
 use nitor_vault::errors::VaultError;
 use nitor_vault::{CreateStackResult, UpdateStackResult, Value, Vault};
 
+/// Tokio runtime shared by every exported function to drive the async Rust vault API.
+#[expect(
+    clippy::expect_used,
+    reason = "the extension cannot do anything without an async runtime"
+)]
 static RUNTIME: LazyLock<Runtime> =
     LazyLock::new(|| Runtime::new().expect("Failed to start async runtime."));
 
@@ -93,7 +103,10 @@ fn delete(name: &str, config: VaultConfig) -> PyResult<()> {
 
 /// Delete data for multiple keys.
 #[pyfunction()]
-#[allow(clippy::needless_pass_by_value)]
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "PyO3 extracts Python arguments as owned values"
+)]
 fn delete_many(names: Vec<String>, config: VaultConfig) -> PyResult<()> {
     RUNTIME.block_on(async {
         Ok(Vault::from_config(config.into())

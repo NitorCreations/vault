@@ -238,7 +238,7 @@ pub async fn list_stacks(
                 stack
                     .stack_id
                     .as_ref()
-                    .map_or(0, |id| id.chars().count() + 4)
+                    .map_or(0, |id| id.chars().count().saturating_add(4))
             })
             .max()
             .unwrap_or(0)

@@ -7,3 +7,44 @@ resolver = "3"
 edition = "2024"
 version = "2.9.0"
 rust-version = "1.100"
+
+[workspace.lints.rust]
+# Neither crate needs unsafe code, including the PyO3 macro expansions,
+# so `forbid` keeps it out entirely and cannot be lifted by a local attribute.
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+# https://rust-lang.github.io/rust-clippy/master/index.html
+# Strict on purpose: `pedantic` and `nursery` push towards idiomatic Rust,
+# and the restriction lints below rule out the common sources of runtime panics
+# (`unwrap`, `expect`, indexing, unchecked arithmetic, `panic!`, `todo!`...),
+# so a malformed secret, metadata object, or AWS response surfaces as an error instead of a crash.
+# `clippy.toml` relaxes the panicking lints in test code.
+missing_errors_doc = "allow"
+missing_panics_doc = "allow"
+module_name_repetitions = "allow"
+too_many_arguments = "allow"
+
+allow_attributes_without_reason = "deny"
+arithmetic_side_effects = "deny"
+cast_possible_wrap = "deny"
+char_lit_as_u8 = "deny"
+dbg_macro = "deny"
+enum_glob_use = "deny"
+exit = "deny"
+expect_used = "deny"
+fn_to_numeric_cast = "deny"
+fn_to_numeric_cast_with_truncation = "deny"
+indexing_slicing = "deny"
+panic = "deny"
+panic_in_result_fn = "deny"
+ptr_as_ptr = "deny"
+string_slice = "deny"
+todo = "deny"
+unchecked_time_subtraction = "deny"
+unimplemented = "deny"
+unnecessary_cast = "deny"
+unreachable = "deny"
+unwrap_used = "deny"
+nursery = { level = "deny", priority = -1 }
+pedantic = { level = "deny", priority = -1 }

@@ -1,0 +1,6 @@
+# https://doc.rust-lang.org/clippy/lint_configuration.html
+# Tests may panic on purpose, so the panicking restriction lints only apply to non-test code.
+allow-expect-in-tests = true
+allow-indexing-slicing-in-tests = true
+allow-panic-in-tests = true
+allow-unwrap-in-tests = true

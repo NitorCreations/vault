@@ -8,7 +8,10 @@ use colored::Colorize;
 
 use crate::{Vault, cli};
 
-#[allow(clippy::doc_markdown)]
+#[expect(
+    clippy::doc_markdown,
+    reason = "help text names AWS services that are not code"
+)]
 #[derive(Parser, Debug)]
 #[command(
     author,
@@ -59,7 +62,10 @@ struct Args {
     command: Option<Command>,
 }
 
-#[allow(clippy::doc_markdown)]
+#[expect(
+    clippy::doc_markdown,
+    reason = "help text names AWS services that are not code"
+)]
 #[derive(Subcommand, Debug, PartialEq)]
 enum Command {
     /// List available secrets
@@ -340,6 +346,10 @@ pub async fn run_cli_with_args(mut args: Vec<String>) -> Result<()> {
     // Suppress error output if flag given
     if let Err(error) = run(args).await {
         if quiet {
+            #[expect(
+                clippy::exit,
+                reason = "quiet mode reports failure only through the exit code"
+            )]
             std::process::exit(1);
         }
         return Err(error);
@@ -356,6 +366,10 @@ pub async fn run_cli() -> Result<()> {
     // Suppress error output if flag given
     if let Err(error) = run(args).await {
         if quiet {
+            #[expect(
+                clippy::exit,
+                reason = "quiet mode reports failure only through the exit code"
+            )]
             std::process::exit(1);
         }
         return Err(error);
@@ -365,8 +379,10 @@ pub async fn run_cli() -> Result<()> {
 }
 
 #[inline]
-#[allow(clippy::match_same_arms)]
-#[allow(clippy::too_many_lines)]
+#[expect(
+    clippy::too_many_lines,
+    reason = "one dispatch match covers every command"
+)]
 async fn run(args: Args) -> Result<()> {
     if let Some(command) = args.command {
         match command {
@@ -486,6 +502,10 @@ async fn run(args: Args) -> Result<()> {
                     Command::Exists { key } => {
                         if !cli::exists(&vault, &key, args.quiet).await? {
                             drop(vault);
+                            #[expect(
+                                clippy::exit,
+                                reason = "exit code 5 tells scripts that the key does not exist"
+                            )]
                             std::process::exit(5);
                         }
                     }
@@ -509,6 +529,10 @@ async fn run(args: Args) -> Result<()> {
                         )
                         .await?;
                     }
+                    #[expect(
+                        clippy::unreachable,
+                        reason = "the outer match handles every other command"
+                    )]
                     _ => unreachable!(),
                 }
             }

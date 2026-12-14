@@ -398,7 +398,10 @@ impl Vault {
         let nonce = base64::engine::general_purpose::STANDARD.decode(meta.nonce)?;
         // TODO remove deprecated allow once library has been updated
         // https://github.com/RustCrypto/traits/issues/2036
-        #[allow(deprecated)]
+        #[expect(
+            deprecated,
+            reason = "aes-gcm has no replacement for `Nonce::from_slice` yet"
+        )]
         let nonce = Nonce::from_slice(nonce.as_slice());
         let decrypted_bytes = cipher
             .decrypt(
