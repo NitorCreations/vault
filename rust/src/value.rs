@@ -31,7 +31,9 @@ const OUTPUT_FILE_MODE: u32 = 0o600;
 /// Copies made inside the AWS SDK, serde, the standard library when a buffer grows,
 /// and command-line arguments are not wiped,
 /// and neither are copies the caller makes with `Clone`, `as_bytes`, or `Display`.
-#[derive(Debug, Clone)]
+///
+/// `Debug` prints only the variant and the length, so debug output never shows the secret.
+#[derive(Clone)]
 pub enum Value {
     /// Valid UTF-8 string data
     Utf8(String),
@@ -207,6 +209,19 @@ impl fmt::Display for Value {
                 )
             }
         }
+    }
+}
+
+impl fmt::Debug for Value {
+    /// Print the variant and the data length without the data itself.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let variant = match self {
+            Self::Utf8(_) => "Utf8",
+            Self::Binary(_) => "Binary",
+        };
+        f.debug_struct(variant)
+            .field("len", &self.as_bytes().len())
+            .finish()
     }
 }
 
@@ -489,5 +504,34 @@ mod test_zeroize {
     fn to_bytes_returns_binary_content() {
         let bytes = vec![0xff, 0x00, b'a'];
         assert_eq!(Value::Binary(bytes.clone()).to_bytes(), bytes);
+    }
+}
+
+#[cfg(test)]
+mod test_debug {
+    use super::Value;
+
+    #[test]
+    fn debug_shows_utf8_variant_and_length_only() {
+        let value = Value::Utf8("s3cr3t-value".to_string());
+        let debug = format!("{value:?}");
+        assert!(!debug.contains("s3cr3t-value"));
+        assert_eq!(debug, "Utf8 { len: 12 }");
+    }
+
+    #[test]
+    fn debug_shows_binary_variant_and_length_only() {
+        let value = Value::Binary(vec![0xff, 0xfe, 0xfd]);
+        let debug = format!("{value:?}");
+        assert!(!debug.contains("255"));
+        assert_eq!(debug, "Binary { len: 3 }");
+    }
+
+    #[test]
+    fn alternate_debug_hides_the_value() {
+        let value = Value::Utf8("s3cr3t-value".to_string());
+        let debug = format!("{value:#?}");
+        assert!(!debug.contains("s3cr3t-value"));
+        assert!(debug.contains("len: 12"));
     }
 }

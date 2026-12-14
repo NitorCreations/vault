@@ -14,6 +14,8 @@ pub use crate::args::run_cli_with_args;
 pub use crate::value::Value;
 pub use crate::vault::Vault;
 
+use std::fmt;
+
 use aws_config::meta::region::RegionProviderChain;
 use aws_config::{Region, SdkConfig};
 use aws_sdk_s3::types::{Error as S3Error, ObjectIdentifier};
@@ -28,6 +30,8 @@ const DATA_KEY_SUFFIX: &str = ".key";
 const CIPHERTEXT_SUFFIX: &str = ".aesgcm.encrypted";
 /// Object name suffix of the metadata JSON of a secret.
 const META_SUFFIX: &str = ".meta";
+/// Placeholder that debug output prints in place of a secret.
+pub(crate) const REDACTED: &str = "<redacted>";
 /// Placeholder for an object key or error code missing from an S3 `DeleteObjects` error entry.
 const UNKNOWN_S3_ERROR_FIELD: &str = "unknown";
 
@@ -60,7 +64,9 @@ pub enum UpdateStackResult {
 }
 
 /// Optional parameters for a `Vault` instance.
-#[derive(Debug, Default, Clone)]
+///
+/// `Debug` shows whether `iam_secret` is set but never its value.
+#[derive(Default, Clone)]
 pub struct VaultConfig {
     pub vault_stack: Option<String>,
     pub region: Option<String>,
@@ -78,6 +84,21 @@ pub(crate) struct S3DataKeys {
     key: String,
     cipher: String,
     meta: String,
+}
+
+impl fmt::Debug for VaultConfig {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("VaultConfig")
+            .field("vault_stack", &self.vault_stack)
+            .field("region", &self.region)
+            .field("bucket", &self.bucket)
+            .field("key", &self.key)
+            .field("prefix", &self.prefix)
+            .field("profile", &self.profile)
+            .field("iam_id", &self.iam_id)
+            .field("iam_secret", &self.iam_secret.as_ref().map(|_| REDACTED))
+            .finish()
+    }
 }
 
 impl S3DataKeys {
@@ -322,5 +343,33 @@ mod test_aws_config {
         assert_eq!(credentials.access_key_id(), "AKIDEXAMPLE");
         assert_eq!(credentials.secret_access_key(), "example-secret-access-key");
         assert_eq!(config.region(), Some(&Region::new("eu-west-1")));
+    }
+}
+
+#[cfg(test)]
+mod test_vault_config_debug {
+    use super::VaultConfig;
+
+    #[test]
+    fn debug_redacts_the_iam_secret() {
+        let config = VaultConfig {
+            vault_stack: Some("my-stack".to_string()),
+            region: Some("eu-west-1".to_string()),
+            iam_id: Some("AKIDEXAMPLE".to_string()),
+            iam_secret: Some("s3cr3t-value".to_string()),
+            ..VaultConfig::default()
+        };
+        let debug = format!("{config:?}");
+        assert!(!debug.contains("s3cr3t-value"));
+        assert!(debug.contains("iam_secret: Some(\"<redacted>\")"));
+        assert!(debug.contains("vault_stack: Some(\"my-stack\")"));
+        assert!(debug.contains("region: Some(\"eu-west-1\")"));
+        assert!(debug.contains("iam_id: Some(\"AKIDEXAMPLE\")"));
+    }
+
+    #[test]
+    fn debug_shows_a_missing_iam_secret() {
+        let debug = format!("{:?}", VaultConfig::default());
+        assert!(debug.contains("iam_secret: None"));
     }
 }
