@@ -1,7 +1,8 @@
 //! Property tests for the vault storage format and value handling.
 //!
-//! These check that AES-GCM encryption round trips any value,
+//! These check that AES-GCM encryption round trips any value under any secret name,
 //! that changing the key, ciphertext, or metadata always fails authentication instead of returning data,
+//! that a value only decrypts under the secret name its metadata records,
 //! that decryption never panics on arbitrary stored objects,
 //! and the base64, object name, and prefix helpers.
 //! Set `PROPTEST_CASES` to run more cases than the default.
@@ -11,8 +12,11 @@
     reason = "test lengths are small and overflow would fail the test anyway"
 )]
 
+use aes_gcm::aead::{Aead, Payload};
+use aes_gcm::{Aes256Gcm, KeyInit, Nonce};
 use base64::Engine;
 use nitor_vault::crypto::{self, DATA_KEY_LENGTH, NONCE_LENGTH};
+use nitor_vault::errors::VaultError;
 use nitor_vault::{Value, normalize_prefix, secret_name_from_object_key};
 use proptest::prelude::*;
 
@@ -44,25 +48,72 @@ proptest! {
     fn encrypt_then_decrypt_returns_plaintext(
         key in data_key(),
         nonce in nonce(),
+        name in secret_name(),
         plaintext in plaintext(),
     ) {
-        let encrypted = crypto::encrypt(&key, nonce, &plaintext).unwrap();
+        let encrypted = crypto::encrypt(&key, nonce, &name, &plaintext).unwrap();
         prop_assert_eq!(encrypted.ciphertext.len(), plaintext.len() + 16);
 
-        let value = crypto::decrypt(&key, &encrypted.ciphertext, encrypted.meta.as_bytes()).unwrap();
+        let value = crypto::decrypt(&key, &encrypted.ciphertext, encrypted.meta.as_bytes(), &name).unwrap();
         prop_assert_eq!(value.as_bytes(), plaintext.as_slice());
         prop_assert_eq!(matches!(value, Value::Utf8(_)), std::str::from_utf8(&plaintext).is_ok());
     }
 
     #[test]
-    fn meta_records_algorithm_and_nonce(key in data_key(), nonce in nonce(), plaintext in plaintext()) {
-        let encrypted = crypto::encrypt(&key, nonce, &plaintext).unwrap();
+    fn meta_records_algorithm_nonce_and_name(
+        key in data_key(),
+        nonce in nonce(),
+        name in secret_name(),
+        plaintext in plaintext(),
+    ) {
+        let encrypted = crypto::encrypt(&key, nonce, &name, &plaintext).unwrap();
         let meta: serde_json::Value = serde_json::from_str(&encrypted.meta).unwrap();
         prop_assert_eq!(meta["alg"].as_str(), Some(crypto::AES_GCM_ALGORITHM));
         let decoded = base64::engine::general_purpose::STANDARD
             .decode(meta["nonce"].as_str().unwrap())
             .unwrap();
         prop_assert_eq!(decoded.as_slice(), nonce.as_slice());
+        prop_assert_eq!(meta["name"].as_str(), Some(name.as_str()));
+        let field_names: Vec<&String> = meta.as_object().unwrap().keys().collect();
+        prop_assert_eq!(field_names, ["alg", "nonce", "name"]);
+    }
+
+    #[test]
+    fn different_expected_name_fails(
+        key in data_key(),
+        nonce in nonce(),
+        name in secret_name(),
+        other_name in secret_name(),
+        plaintext in plaintext(),
+    ) {
+        prop_assume!(name != other_name);
+        let encrypted = crypto::encrypt(&key, nonce, &name, &plaintext).unwrap();
+        let result = crypto::decrypt(&key, &encrypted.ciphertext, encrypted.meta.as_bytes(), &other_name);
+        prop_assert!(
+            matches!(result, Err(VaultError::SecretNameMismatchError { .. })),
+            "unexpected result: {:?}",
+            result.map(|value| value.as_bytes().len())
+        );
+    }
+
+    #[test]
+    fn meta_without_name_decrypts_under_any_name(
+        key in data_key(),
+        nonce in nonce(),
+        name in secret_name(),
+        plaintext in plaintext(),
+    ) {
+        let meta = serde_json::json!({
+            "alg": crypto::AES_GCM_ALGORITHM,
+            "nonce": base64::engine::general_purpose::STANDARD.encode(nonce),
+        })
+        .to_string();
+        let cipher = Aes256Gcm::new_from_slice(&key).unwrap();
+        let ciphertext = cipher
+            .encrypt(&Nonce::from(nonce), Payload { msg: &plaintext, aad: meta.as_bytes() })
+            .unwrap();
+        let value = crypto::decrypt(&key, &ciphertext, meta.as_bytes(), &name).unwrap();
+        prop_assert_eq!(value.as_bytes(), plaintext.as_slice());
     }
 
     #[test]
@@ -70,52 +121,56 @@ proptest! {
         key in data_key(),
         other_key in data_key(),
         nonce in nonce(),
+        name in secret_name(),
         plaintext in plaintext(),
     ) {
         prop_assume!(key != other_key);
-        let encrypted = crypto::encrypt(&key, nonce, &plaintext).unwrap();
-        prop_assert!(crypto::decrypt(&other_key, &encrypted.ciphertext, encrypted.meta.as_bytes()).is_err());
+        let encrypted = crypto::encrypt(&key, nonce, &name, &plaintext).unwrap();
+        prop_assert!(crypto::decrypt(&other_key, &encrypted.ciphertext, encrypted.meta.as_bytes(), &name).is_err());
     }
 
     #[test]
     fn modified_ciphertext_fails(
         key in data_key(),
         nonce in nonce(),
+        name in secret_name(),
         plaintext in plaintext(),
         position in any::<prop::sample::Index>(),
         flip in 1..=u8::MAX,
     ) {
-        let mut encrypted = crypto::encrypt(&key, nonce, &plaintext).unwrap();
+        let mut encrypted = crypto::encrypt(&key, nonce, &name, &plaintext).unwrap();
         let index = position.index(encrypted.ciphertext.len());
         encrypted.ciphertext[index] ^= flip;
-        prop_assert!(crypto::decrypt(&key, &encrypted.ciphertext, encrypted.meta.as_bytes()).is_err());
+        prop_assert!(crypto::decrypt(&key, &encrypted.ciphertext, encrypted.meta.as_bytes(), &name).is_err());
     }
 
     #[test]
     fn truncated_ciphertext_fails(
         key in data_key(),
         nonce in nonce(),
+        name in secret_name(),
         plaintext in plaintext(),
         position in any::<prop::sample::Index>(),
     ) {
-        let encrypted = crypto::encrypt(&key, nonce, &plaintext).unwrap();
+        let encrypted = crypto::encrypt(&key, nonce, &name, &plaintext).unwrap();
         let length = position.index(encrypted.ciphertext.len());
-        prop_assert!(crypto::decrypt(&key, &encrypted.ciphertext[..length], encrypted.meta.as_bytes()).is_err());
+        prop_assert!(crypto::decrypt(&key, &encrypted.ciphertext[..length], encrypted.meta.as_bytes(), &name).is_err());
     }
 
     #[test]
     fn modified_meta_fails(
         key in data_key(),
         nonce in nonce(),
+        name in secret_name(),
         plaintext in plaintext(),
         position in any::<prop::sample::Index>(),
         flip in 1..=u8::MAX,
     ) {
-        let encrypted = crypto::encrypt(&key, nonce, &plaintext).unwrap();
+        let encrypted = crypto::encrypt(&key, nonce, &name, &plaintext).unwrap();
         let mut meta = encrypted.meta.into_bytes();
         let index = position.index(meta.len());
         meta[index] ^= flip;
-        prop_assert!(crypto::decrypt(&key, &encrypted.ciphertext, &meta).is_err());
+        prop_assert!(crypto::decrypt(&key, &encrypted.ciphertext, &meta, &name).is_err());
     }
 
     #[test]
@@ -124,13 +179,18 @@ proptest! {
         ciphertext in prop::collection::vec(any::<u8>(), 0..64),
         nonce in prop::collection::vec(any::<u8>(), 0..24),
         algorithm in "[A-Z]{0,8}",
+        stored_name in prop::option::of(secret_name()),
+        name in secret_name(),
     ) {
-        let meta = serde_json::json!({
+        let mut meta = serde_json::json!({
             "alg": algorithm,
             "nonce": base64::engine::general_purpose::STANDARD.encode(nonce),
-        })
-        .to_string();
-        let _ = crypto::decrypt(&key, &ciphertext, meta.as_bytes());
+        });
+        if let Some(stored_name) = stored_name {
+            meta["name"] = serde_json::Value::String(stored_name);
+        }
+        let meta = meta.to_string();
+        let _ = crypto::decrypt(&key, &ciphertext, meta.as_bytes(), &name);
     }
 
     #[test]
@@ -138,8 +198,9 @@ proptest! {
         key in prop::collection::vec(any::<u8>(), 0..48),
         ciphertext in prop::collection::vec(any::<u8>(), 0..64),
         meta in prop::collection::vec(any::<u8>(), 0..96),
+        name in secret_name(),
     ) {
-        let _ = crypto::decrypt(&key, &ciphertext, &meta);
+        let _ = crypto::decrypt(&key, &ciphertext, &meta, &name);
     }
 
     #[test]
