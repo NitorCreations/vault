@@ -1,0 +1,22 @@
+# cargo-deny configuration for the root workspace (`rust` and `python`).
+# CI runs `cargo deny --locked check advisories bans sources`.
+# https://embarkstudios.github.io/cargo-deny/
+
+[advisories]
+# A yanked crate in the lockfile is usually broken or compromised,
+# so treat it as an error instead of the default warning.
+yanked = "deny"
+
+[bans]
+# The AWS SDK pulls in several versions of the same crates,
+# which the workspace cannot fix, so report them without failing.
+multiple-versions = "warn"
+# Registry dependencies must pin a version requirement.
+wildcards = "deny"
+# The unpublished `python` crate depends on the `rust` crate by path without a version.
+allow-wildcard-paths = true
+
+[sources]
+# Only crates.io, the default `allow-registry`, may provide dependencies.
+unknown-registry = "deny"
+unknown-git = "deny"

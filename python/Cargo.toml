@@ -3,6 +3,8 @@ name = "nitor-vault-pyo3"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
+# Released to PyPI with maturin, never to crates.io.
+publish = false
 
 [lib]
 name = "nitor_vault_rs"
