@@ -20,7 +20,9 @@ use crate::crypto::EncryptedValue;
 use crate::errors::VaultError;
 use crate::template::{VAULT_STACK_VERSION, template};
 use crate::value::Value;
-use crate::{CreateStackResult, S3DataKeys, UpdateStackResult, VaultConfig};
+use crate::{
+    CreateStackResult, S3DataKeys, UpdateStackResult, VaultConfig, check_delete_objects_errors,
+};
 use crate::{cloudformation, crypto};
 
 /// Vault implementation that initializes a vault instance and handles all the vault operations.
@@ -330,6 +332,11 @@ impl Vault {
     }
 
     /// Delete data in S3 for given key name.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the secret does not exist, the `DeleteObjects` request fails,
+    /// or S3 reports that it failed to delete any of the secret's objects.
     pub async fn delete(&self, name: &str) -> Result<(), VaultError> {
         if !self.exists(name).await? {
             return Err(VaultError::S3DeleteObjectKeyMissingError {
@@ -339,14 +346,15 @@ impl Vault {
 
         let key = &self.full_key_name(name);
         let identifiers = S3DataKeys::new(key).to_object_identifiers()?;
-        self.s3
+        let output = self
+            .s3
             .delete_objects()
             .bucket(&self.cloudformation_params.bucket_name)
             .delete(Delete::builder().set_objects(Some(identifiers)).build()?)
             .send()
             .await?;
 
-        Ok(())
+        check_delete_objects_errors(output.errors())
     }
 
     /// Delete data for multiple keys.
@@ -542,22 +550,18 @@ impl fmt::Display for Vault {
 }
 
 #[cfg(test)]
-mod test_vault_kms {
+mod test_support {
     use aws_config::{BehaviorVersion, SdkConfig};
     use aws_sdk_kms::config::{Credentials, HttpClient, SharedCredentialsProvider};
-    use aws_smithy_http_client::test_util::capture_request;
 
     use super::*;
 
     /// Region for the test clients.
     const TEST_REGION: &str = "eu-west-1";
-    /// Vault KMS key ARN used in the tests.
-    const TEST_KEY_ARN: &str =
-        "arn:aws:kms:eu-west-1:123456789012:key/00000000-0000-0000-0000-000000000000";
     /// Vault bucket name used in the tests.
-    const TEST_BUCKET: &str = "vault-test-bucket";
+    pub(super) const TEST_BUCKET: &str = "vault-test-bucket";
     /// Vault stack name used in the tests.
-    const TEST_STACK: &str = "vault";
+    pub(super) const TEST_STACK: &str = "vault";
 
     /// Build a `Vault` whose AWS clients send every request to the given HTTP client.
     ///
@@ -585,6 +589,18 @@ mod test_vault_kms {
             s3: S3Client::new(&config),
         }
     }
+}
+
+#[cfg(test)]
+mod test_vault_kms {
+    use aws_smithy_http_client::test_util::capture_request;
+
+    use super::test_support::{TEST_BUCKET, TEST_STACK, test_vault};
+    use super::*;
+
+    /// Vault KMS key ARN used in the tests.
+    const TEST_KEY_ARN: &str =
+        "arn:aws:kms:eu-west-1:123456789012:key/00000000-0000-0000-0000-000000000000";
 
     /// Return the `KeyId` field of a KMS request JSON body.
     fn key_id_from_body(body: &[u8]) -> Option<String> {
@@ -631,5 +647,75 @@ mod test_vault_kms {
             .bytes()
             .expect("request body should be in memory");
         assert_eq!(key_id_from_body(body), None);
+    }
+}
+
+#[cfg(test)]
+mod test_vault_delete {
+    use aws_sdk_s3::config::http::{HttpRequest, HttpResponse};
+    use aws_sdk_s3::primitives::SdkBody;
+    use aws_smithy_http_client::test_util::{ReplayEvent, StaticReplayClient};
+
+    use super::test_support::{TEST_BUCKET, TEST_STACK, test_vault};
+    use super::*;
+
+    /// `DeleteObjects` response body that reports one deleted object and one failed object.
+    const PARTIAL_DELETE_RESULT: &str = concat!(
+        r#"<?xml version="1.0" encoding="UTF-8"?>"#,
+        r#"<DeleteResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/">"#,
+        "<Deleted><Key>secret.key</Key></Deleted>",
+        "<Error><Key>secret.meta</Key><Code>AccessDenied</Code><Message>Access Denied</Message></Error>",
+        "</DeleteResult>"
+    );
+
+    /// `DeleteObjects` response body that reports every object of the secret as deleted.
+    const FULL_DELETE_RESULT: &str = concat!(
+        r#"<?xml version="1.0" encoding="UTF-8"?>"#,
+        r#"<DeleteResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/">"#,
+        "<Deleted><Key>secret.key</Key></Deleted>",
+        "<Deleted><Key>secret.aesgcm.encrypted</Key></Deleted>",
+        "<Deleted><Key>secret.meta</Key></Deleted>",
+        "</DeleteResult>"
+    );
+
+    /// Return a replayed exchange that answers any request with status 200 and the given body.
+    fn ok_event(body: &'static str) -> ReplayEvent {
+        ReplayEvent::new(
+            HttpRequest::new(SdkBody::empty()),
+            HttpResponse::new(200.try_into().unwrap(), SdkBody::from(body)),
+        )
+    }
+
+    #[tokio::test]
+    async fn delete_succeeds_when_s3_deletes_every_object() {
+        let http_client = StaticReplayClient::new(vec![ok_event(""), ok_event(FULL_DELETE_RESULT)]);
+        let params =
+            CloudFormationParams::new(TEST_BUCKET.to_string(), None, TEST_STACK.to_string());
+        let vault = test_vault(http_client.clone(), params);
+
+        vault.delete("secret").await.unwrap();
+
+        assert_eq!(http_client.actual_requests().count(), 2);
+    }
+
+    #[tokio::test]
+    async fn delete_reports_objects_that_s3_failed_to_delete() {
+        let http_client =
+            StaticReplayClient::new(vec![ok_event(""), ok_event(PARTIAL_DELETE_RESULT)]);
+        let params =
+            CloudFormationParams::new(TEST_BUCKET.to_string(), None, TEST_STACK.to_string());
+        let vault = test_vault(http_client.clone(), params);
+
+        let error = vault.delete("secret").await.unwrap_err();
+
+        assert!(matches!(
+            error,
+            VaultError::S3DeleteObjectsPartialError { .. }
+        ));
+        assert_eq!(
+            error.to_string(),
+            "S3 failed to delete objects: secret.meta (AccessDenied)"
+        );
+        assert_eq!(http_client.actual_requests().count(), 2);
     }
 }
