@@ -206,7 +206,7 @@ mod test_known_answers {
     fn decrypts_known_answer() {
         let ciphertext = unhex(KNOWN_NAMED_CIPHERTEXT_HEX);
         let value = decrypt(&DATA_KEY, &ciphertext, NAMED_META.as_bytes(), NAME).unwrap();
-        assert!(matches!(value, Value::Utf8(text) if text == "secret"));
+        assert!(matches!(&value, Value::Utf8(text) if text == "secret"));
     }
 
     #[test]
@@ -220,7 +220,7 @@ mod test_known_answers {
                 expected_name,
             )
             .unwrap();
-            assert!(matches!(value, Value::Utf8(text) if text == "secret"));
+            assert!(matches!(&value, Value::Utf8(text) if text == "secret"));
         }
     }
 
@@ -314,7 +314,7 @@ mod test_known_answers {
             NAME,
         )
         .unwrap();
-        assert!(matches!(value, Value::Binary(bytes) if bytes == plaintext));
+        assert!(matches!(&value, Value::Binary(bytes) if *bytes == plaintext));
     }
 
     #[test]

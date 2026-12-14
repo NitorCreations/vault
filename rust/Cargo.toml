@@ -13,7 +13,7 @@ authors = [
 ]
 
 [dependencies]
-aes-gcm = "0.11.1"
+aes-gcm = { version = "0.11.1", features = ["zeroize"] }
 anyhow = "1.0.105"
 aws-config = { version = "1.14.0", features = ["behavior-version-latest", "rustls"] }
 aws-lc-rs = { version = "1", features = ["bindgen", "prebuilt-nasm"] }
@@ -31,6 +31,7 @@ serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
 thiserror = "2.0.21"
 tokio = { version = "1.54.2", features = ["full"] }
+zeroize = "1.9.2"
 
 [[bin]]
 name = "vault"

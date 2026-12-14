@@ -13,6 +13,7 @@ use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::Path;
 
 use base64::Engine;
+use zeroize::{Zeroize, ZeroizeOnDrop, Zeroizing};
 
 use crate::errors::VaultError;
 
@@ -23,6 +24,13 @@ const OUTPUT_FILE_MODE: u32 = 0o600;
 /// Value enum for handling vault secret data as either UTF-8 or binary.
 ///
 /// Vault supports storing arbitrary data that might not be valid UTF-8.
+///
+/// The buffer is wiped when the value is dropped, and the constructors and conversions
+/// move buffers instead of copying them where possible.
+/// This is best effort.
+/// Copies made inside the AWS SDK, serde, the standard library when a buffer grows,
+/// and command-line arguments are not wiped,
+/// and neither are copies the caller makes with `Clone`, `as_bytes`, or `Display`.
 #[derive(Debug, Clone)]
 pub enum Value {
     /// Valid UTF-8 string data
@@ -38,14 +46,7 @@ impl Value {
     /// and return the corresponding enum value.
     #[must_use]
     pub fn new(bytes: Vec<u8>) -> Self {
-        #[expect(
-            clippy::option_if_let_else,
-            reason = "`map_or` would need to clone the buffer"
-        )]
-        match std::str::from_utf8(&bytes) {
-            Ok(valid_utf8) => Self::Utf8(valid_utf8.to_string()),
-            Err(_) => Self::Binary(bytes),
-        }
+        String::from_utf8(bytes).map_or_else(|error| Self::Binary(error.into_bytes()), Self::Utf8)
     }
 
     /// Create a `Value` from raw bytes slice.
@@ -65,21 +66,16 @@ impl Value {
     ///
     /// If the decoded result is valid UTF-8, return `Value::Utf8`.
     /// Otherwise, return `Value::Binary`.
+    /// The encoded string is wiped when it decodes.
     #[must_use]
-    pub fn from_possibly_base64_encoded(value: String) -> Self {
-        #[expect(
-            clippy::option_if_let_else,
-            reason = "`map_or` would need to clone the buffer"
-        )]
-        base64::engine::general_purpose::STANDARD
-            .decode(&value)
-            .map_or(
-                Self::Utf8(value),
-                |decoded_bytes| match std::str::from_utf8(&decoded_bytes) {
-                    Ok(utf8) => Self::Utf8(utf8.to_string()),
-                    Err(_) => Self::Binary(decoded_bytes),
-                },
-            )
+    pub fn from_possibly_base64_encoded(mut value: String) -> Self {
+        match base64::engine::general_purpose::STANDARD.decode(&value) {
+            Ok(decoded_bytes) => {
+                value.zeroize();
+                Self::new(decoded_bytes)
+            }
+            Err(_) => Self::Utf8(value),
+        }
     }
 
     /// Read data from given filepath.
@@ -103,20 +99,16 @@ impl Value {
         let stdin = stdin();
         let mut stdin_lock = stdin.lock();
 
-        // Read raw bytes from stdin
-        let mut bytes = Vec::new();
+        // Read raw bytes from stdin into a buffer that is wiped unless it is moved into the value
+        let mut bytes = Zeroizing::new(Vec::new());
         stdin_lock.read_to_end(&mut bytes)?;
         drop(stdin_lock);
 
         // Try to convert the raw bytes to a UTF-8 string
-        #[expect(
-            clippy::option_if_let_else,
-            reason = "`map_or` would need to clone the buffer"
-        )]
-        match std::str::from_utf8(&bytes) {
-            Ok(valid_utf8) => Ok(Self::Utf8(valid_utf8.trim().to_string())),
-            Err(_) => Ok(Self::Binary(bytes)),
-        }
+        let trimmed = std::str::from_utf8(&bytes)
+            .ok()
+            .map(|valid_utf8| valid_utf8.trim().to_string());
+        Ok(trimmed.map_or_else(|| Self::Binary(std::mem::take(&mut *bytes)), Self::Utf8))
     }
 
     /// Returns the data as a byte slice `&[u8]`.
@@ -129,11 +121,13 @@ impl Value {
     }
 
     /// Returns the data as owned bytes, consuming the Value.
+    ///
+    /// The buffer is moved out without a copy, so the caller is responsible for wiping it.
     #[must_use]
-    pub fn to_bytes(self) -> Vec<u8> {
-        match self {
-            Self::Utf8(string) => string.as_bytes().into(),
-            Self::Binary(bytes) => bytes,
+    pub fn to_bytes(mut self) -> Vec<u8> {
+        match &mut self {
+            Self::Utf8(string) => std::mem::take(string).into_bytes(),
+            Self::Binary(bytes) => std::mem::take(bytes),
         }
     }
 
@@ -181,12 +175,11 @@ impl Value {
 
     /// Try to decode UTF-8 string from base64.
     #[must_use]
-    pub fn decode_base64(self) -> Self {
-        if let Self::Utf8(string) = self {
-            Self::from_possibly_base64_encoded(string)
-        } else {
-            self
+    pub fn decode_base64(mut self) -> Self {
+        if let Self::Utf8(string) = &mut self {
+            return Self::from_possibly_base64_encoded(std::mem::take(string));
         }
+        self
     }
 
     /// Encode binary data to base64.
@@ -194,7 +187,7 @@ impl Value {
     /// Valid UTF-8 won't be encoded.
     #[must_use]
     pub fn encode_base64(self) -> Self {
-        if let Self::Binary(bytes) = self {
+        if let Self::Binary(bytes) = &self {
             Self::Utf8(base64::engine::general_purpose::STANDARD.encode(bytes))
         } else {
             self
@@ -217,6 +210,24 @@ impl fmt::Display for Value {
     }
 }
 
+impl Zeroize for Value {
+    /// Overwrite the buffer with zeros and clear it.
+    fn zeroize(&mut self) {
+        match self {
+            Self::Utf8(string) => string.zeroize(),
+            Self::Binary(bytes) => bytes.zeroize(),
+        }
+    }
+}
+
+impl Drop for Value {
+    fn drop(&mut self) {
+        self.zeroize();
+    }
+}
+
+impl ZeroizeOnDrop for Value {}
+
 #[cfg(test)]
 mod tests {
     use super::Value;
@@ -226,7 +237,7 @@ mod tests {
     fn new_valid_utf8() {
         let input = b"Hello, world!".to_vec();
         let value = Value::new(input);
-        match value {
+        match &value {
             Value::Utf8(string) => assert_eq!(string, "Hello, world!"),
             Value::Binary(_) => panic!("Expected Utf8, got Binary"),
         }
@@ -237,9 +248,9 @@ mod tests {
         // Invalid UTF-8 byte sequence
         let input = vec![0xff, 0xfe, 0xfd];
         let value = Value::new(input.clone());
-        match value {
+        match &value {
             Value::Utf8(_) => panic!("Expected Binary, got Utf8"),
-            Value::Binary(bytes) => assert_eq!(bytes, input),
+            Value::Binary(bytes) => assert_eq!(*bytes, input),
         }
     }
 
@@ -247,7 +258,7 @@ mod tests {
     fn from_valid_utf8() {
         let input = b"Valid UTF-8";
         let value = Value::from(input);
-        match value {
+        match &value {
             Value::Utf8(string) => assert_eq!(string, "Valid UTF-8"),
             Value::Binary(_) => panic!("Expected Utf8, got Binary"),
         }
@@ -257,9 +268,9 @@ mod tests {
     fn from_invalid_utf8() {
         let input = &[0xff, 0xfe, 0xfd];
         let value = Value::from(input);
-        match value {
+        match &value {
             Value::Utf8(_) => panic!("Expected Binary, got Utf8"),
-            Value::Binary(bytes) => assert_eq!(bytes, input.to_vec()),
+            Value::Binary(bytes) => assert_eq!(*bytes, input.to_vec()),
         }
     }
 
@@ -268,7 +279,7 @@ mod tests {
         // Base64-encoded valid UTF-8 string
         let base64_encoded = base64::engine::general_purpose::STANDARD.encode("Hello, world!");
         let value = Value::from_possibly_base64_encoded(base64_encoded);
-        match value {
+        match &value {
             Value::Utf8(string) => assert_eq!(string, "Hello, world!"),
             Value::Binary(_) => panic!("Expected Utf8, got Binary"),
         }
@@ -280,9 +291,9 @@ mod tests {
         let binary_data = vec![0xff, 0xfe, 0xfd];
         let base64_encoded = base64::engine::general_purpose::STANDARD.encode(&binary_data);
         let value = Value::from_possibly_base64_encoded(base64_encoded);
-        match value {
+        match &value {
             Value::Utf8(_) => panic!("Expected Binary, got Utf8"),
-            Value::Binary(bytes) => assert_eq!(bytes, binary_data),
+            Value::Binary(bytes) => assert_eq!(*bytes, binary_data),
         }
     }
 
@@ -291,8 +302,8 @@ mod tests {
         // Non-base64-encoded string
         let invalid_base64 = "NotBase64Data".to_string();
         let value = Value::from_possibly_base64_encoded(invalid_base64.clone());
-        match value {
-            Value::Utf8(string) => assert_eq!(string, invalid_base64),
+        match &value {
+            Value::Utf8(string) => assert_eq!(*string, invalid_base64),
             Value::Binary(_) => panic!("Expected Utf8, got Binary"),
         }
     }
@@ -304,7 +315,7 @@ mod tests {
         let value = Value::Utf8(base64_encoded);
 
         let decoded_value = value.decode_base64();
-        match decoded_value {
+        match &decoded_value {
             Value::Utf8(string) => assert_eq!(string, "Hello, world!"),
             Value::Binary(_) => panic!("Expected Utf8, got Binary"),
         }
@@ -318,8 +329,8 @@ mod tests {
         let value = Value::Utf8(base64_encoded);
 
         let decoded_value = value.decode_base64();
-        match decoded_value {
-            Value::Binary(bytes) => assert_eq!(bytes, binary_data),
+        match &decoded_value {
+            Value::Binary(bytes) => assert_eq!(*bytes, binary_data),
             Value::Utf8(_) => panic!("Expected Binary, got Utf8"),
         }
     }
@@ -331,8 +342,8 @@ mod tests {
         let value = Value::Utf8(invalid_base64.clone());
 
         let decoded_value = value.decode_base64();
-        match decoded_value {
-            Value::Utf8(string) => assert_eq!(string, invalid_base64),
+        match &decoded_value {
+            Value::Utf8(string) => assert_eq!(*string, invalid_base64),
             Value::Binary(_) => panic!("Expected Utf8, got Binary"),
         }
     }
@@ -344,8 +355,8 @@ mod tests {
         let value = Value::Binary(binary_data.clone());
 
         let decoded_value = value.decode_base64();
-        match decoded_value {
-            Value::Binary(bytes) => assert_eq!(bytes, binary_data),
+        match &decoded_value {
+            Value::Binary(bytes) => assert_eq!(*bytes, binary_data),
             Value::Utf8(_) => panic!("Expected Binary, got Utf8"),
         }
     }
@@ -357,11 +368,11 @@ mod tests {
         let value = Value::Binary(binary_data.clone());
 
         let encoded_value = value.encode_base64();
-        match encoded_value {
+        match &encoded_value {
             Value::Utf8(encoded_string) => {
                 let expected_base64 =
                     base64::engine::general_purpose::STANDARD.encode(&binary_data);
-                assert_eq!(encoded_string, expected_base64);
+                assert_eq!(*encoded_string, expected_base64);
             }
             Value::Binary(_) => panic!("Expected Utf8, got Binary"),
         }
@@ -374,8 +385,8 @@ mod tests {
         let value = Value::Utf8(utf8_string.clone());
 
         let encoded_value = value.encode_base64();
-        match encoded_value {
-            Value::Utf8(string) => assert_eq!(string, utf8_string),
+        match &encoded_value {
+            Value::Utf8(string) => assert_eq!(*string, utf8_string),
             Value::Binary(_) => panic!("Expected Utf8, got Binary"),
         }
     }
@@ -446,5 +457,37 @@ mod test_output {
     #[cfg(unix)]
     fn file_mode(path: &Path) -> u32 {
         std::fs::metadata(path).unwrap().permissions().mode() & 0o777
+    }
+}
+
+#[cfg(test)]
+mod test_zeroize {
+    use zeroize::Zeroize;
+
+    use super::Value;
+
+    #[test]
+    fn zeroize_clears_utf8_value() {
+        let mut value = Value::Utf8("secret text".to_string());
+        value.zeroize();
+        assert_eq!(value.as_bytes(), b"");
+    }
+
+    #[test]
+    fn zeroize_clears_binary_value() {
+        let mut value = Value::Binary(vec![0xff, 0x00, 0xde, 0xad]);
+        value.zeroize();
+        assert_eq!(value.as_bytes(), b"");
+    }
+
+    #[test]
+    fn to_bytes_returns_utf8_content() {
+        assert_eq!(Value::Utf8("secret".to_string()).to_bytes(), b"secret");
+    }
+
+    #[test]
+    fn to_bytes_returns_binary_content() {
+        let bytes = vec![0xff, 0x00, b'a'];
+        assert_eq!(Value::Binary(bytes.clone()).to_bytes(), bytes);
     }
 }
