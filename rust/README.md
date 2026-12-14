@@ -185,9 +185,32 @@ cargo fmt
 Using [Clippy](https://github.com/rust-lang/rust-clippy)
 
 ```shell
-cargo clippy
+cargo clippy --workspace --all-targets -- -Dwarnings
 cargo clippy --fix
 ```
+
+The lints are shared by the workspace in the root `Cargo.toml`,
+and `clippy.toml` relaxes the panicking lints in test code.
+
+### Test
+
+```shell
+cargo test
+# Run the property tests with more generated cases
+PROPTEST_CASES=20000 cargo test --test vault_property_tests
+```
+
+The unit and property tests never call AWS.
+Fuzzing needs the nightly toolchain and `cargo-fuzz`,
+and mutation testing needs `cargo-mutants` and `cargo-nextest`.
+Run both from the repository root:
+
+```shell
+./fuzz.sh
+./mutants.sh
+```
+
+See [fuzz/README.md](../fuzz/README.md) for the fuzz targets.
 
 ### Update dependencies
 

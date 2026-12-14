@@ -88,8 +88,13 @@ Do not invoke specialized Bugbot or security-review agents unless the user expli
   with the integration scripts in `tests/` and the other clients' CLIs.
 - **Python bindings**: the PyO3 module in `python-pyo3/src/lib.rs`, the type stubs in
   `python-pyo3/python/n_vault/nitor_vault_rs.pyi`, and the `Vault` wrapper must stay in sync.
-- **Error handling in production code**: no `unwrap`, panics, or unchecked exceptions on user input or AWS responses.
+- **Error handling in production code**: no `unwrap`, `expect`, indexing, unchecked arithmetic, panics,
+  or unchecked exceptions on user input, stored objects, or AWS responses.
+  Stored metadata and ciphertext come from a shared bucket, so malformed objects must surface as errors.
+  Check that every Rust `#[allow]` or `#[expect]` has a reason that still holds.
 - **Tests and isolation**: tests never touch a real AWS account or vault stack.
+  Changes to `rust/src/crypto.rs`, `rust/src/value.rs`, or object naming need matching property tests
+  in `rust/tests/vault_property_tests.rs`, and fuzz target updates in `fuzz/` when they read new stored data.
 - **Architecture and guideline violations**:
   report violations when they create a concrete maintenance, safety, or dependency problem.
   Keep cosmetic preferences and broad speculative refactors out of the defect list.

@@ -51,6 +51,8 @@ so check for open Dependabot pull requests that already cover the requested upda
    requires `cargo install --locked cargo-edit`),
    then `cargo update` to refresh `Cargo.lock`.
    Keep the `pyo3` version compatible with the maturin version used for the wheels.
+   The `fuzz/` crate is a separate workspace: run `cargo upgrade -i` and `cargo update` there as well,
+   and check that `cargo +nightly fuzz build` still works.
 2. Python: in `python-pyo3/`, run `uv lock --upgrade` (or `uv lock --upgrade-package <name>`),
    then `uv sync --all-extras`.
 3. Go: in `go/`, run `go get -u ./...` (or `go get <module>@<version>`), then `go mod tidy` and `go mod verify`.

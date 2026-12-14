@@ -27,7 +27,7 @@ and `opencode.json` loads them as opencode instructions.
 `CLAUDE.md` is a symlink to `AGENTS.md` in every directory that has one.
 Edit only the canonical files in `.agents/` and `AGENTS.md`.
 
-- `/all-checks [scope] [check-only] [integration]` runs the applicable verification suite
+- `/all-checks [scope] [check-only] [mutants] [integration]` runs the applicable verification suite
   and fixes found issues by default. Add `check-only` to report without applying fixes.
 - `/code-review [scope] [changes|base=<ref>] [focus]` reviews current project code without editing.
 - `/guidelines-review [scope] [changes|path] [check-only]` applies small,
@@ -44,6 +44,9 @@ Scopes default to `all` and accept `rust`, `python-pyo3`, `go`, `java`, `java-2`
 ## Repository layout
 
 - `rust/`: the `nitor-vault` crate, a Rust CLI (`vault`) and library published to crates.io.
+  `src/crypto.rs` holds the AES-GCM encryption without AWS calls, `src/vault.rs` the `Vault` client,
+  and `tests/vault_property_tests.rs` the property tests.
+- `fuzz/`: cargo-fuzz targets for the Rust library, a separate nightly workspace.
 - `python-pyo3/`: the `nitor-vault` Python package on PyPI.
   It exposes the Rust library as the `n_vault.nitor_vault_rs` extension module through PyO3,
   built with maturin, with the Python CLI and `Vault` wrapper in `python-pyo3/python/n_vault/`.
@@ -57,6 +60,8 @@ Scopes default to `all` and accept `rust`, `python-pyo3`, `go`, `java`, `java-2`
 - The root `Cargo.toml` is a workspace for `rust` and `python-pyo3` that shares their version,
   edition, and minimum Rust version.
   The root `pom.xml` is the Maven parent for `java`, `java-2`, and `java-cli`.
+- `fuzz.sh` runs the fuzz targets, `mutants.sh` runs `cargo-mutants` with `.cargo/mutants.toml`,
+  and `clippy.toml` holds the Clippy settings for test code.
 - `common.sh` holds shared shell helpers, and `tag-release.sh` creates the `rust-x.y.z` and `python-x.y.z` release tags
   from the workspace version.
 
@@ -72,7 +77,11 @@ Each secret `<name>` is stored in the vault S3 bucket as three objects:
 - `<name>.meta`: JSON metadata such as `{"alg": "AESGCM", "nonce": "<base64>"}`,
   used as the AES-GCM additional authenticated data.
 
-Listing finds secrets by their `.key` objects.
+The Rust implementation of this encryption is `rust/src/crypto.rs`,
+which a known-answer test pins to a ciphertext computed with the Python `cryptography` package.
+
+The Rust, Go, and Node.js clients list secrets by their `.aesgcm.encrypted` objects,
+and the Java clients by their `.key` objects.
 The vault bucket and KMS key come from the outputs of the vault CloudFormation stack,
 whose template and `VAULT_STACK_VERSION` live in `rust/src/template.rs`.
 
@@ -92,6 +101,36 @@ cargo fmt --check
 cargo clippy --workspace --all-targets -- -Dwarnings
 cargo test --workspace
 ```
+
+Other Rust test tiers:
+
+```shell
+# Run the property tests with more generated cases
+PROPTEST_CASES=20000 cargo test -p nitor-vault --test vault_property_tests
+
+# Fuzz every target for 30 seconds, or one target for longer, with the nightly toolchain and cargo-fuzz
+./fuzz.sh
+./fuzz.sh -t 300 decrypt
+
+# Run mutation testing on the pure library modules, or only on uncommitted changes
+./mutants.sh
+./mutants.sh --diff
+```
+
+- Property tests in `rust/tests/vault_property_tests.rs` use `proptest` and run with `cargo test`.
+  They check encryption round trips, tamper detection, decryption of arbitrary objects without panics,
+  and the value, object name, and prefix helpers.
+- Fuzz targets in `fuzz/fuzz_targets/` cover the same pure code with cargo-fuzz.
+  `fuzz/` is its own nightly workspace with its own `Cargo.lock`. See `fuzz/README.md`.
+- `./mutants.sh` runs `cargo-mutants` with `cargo-nextest` on the files listed in `.cargo/mutants.toml`.
+  The `Vault` methods and CLI commands call AWS, so mutation testing leaves them to the integration tests.
+- Miri is not part of the checks.
+  Both crates forbid unsafe code, so Miri could only find undefined behavior in dependencies.
+  It runs the pure `crypto` and `value` tests, but through the software AES fallback instead of the hardware path,
+  and it cannot run the AWS SDK or the `aws-lc-rs` FFI, which hold the unsafe code the vault actually executes.
+  The property tests and fuzzing under AddressSanitizer already cover the pure code.
+  Reconsider Miri if the workspace ever allows unsafe code.
+  A manual run is `cargo +nightly miri test -p nitor-vault --lib crypto`.
 
 `rust/build.sh` builds the release binary to `rust/vault`, and `rust/install.sh` installs it with `cargo install`.
 Publishing runs from `.github/workflows/rust-publish.yml` when a `rust-x.y.z` tag is pushed.
@@ -142,8 +181,13 @@ They use the scripts in `tests/` with the built Python, Go, Rust, and Node.js CL
 ## Code style
 
 - Follow `.editorconfig`: UTF-8, LF line endings, and 2-space indents for shell, JSON, and YAML.
-- Rust uses the 2024 edition with `rust/.rustfmt.toml`,
-  forbids `unsafe_code`, and denies `unwrap_used` with Clippy `pedantic` and `nursery` warnings.
+- Rust uses the 2024 edition with `rust/.rustfmt.toml`.
+  Both crates inherit the workspace lints from the root `Cargo.toml`:
+  `unsafe_code` is forbidden, Clippy `pedantic` and `nursery` are denied,
+  and so are restriction lints such as `unwrap_used`, `expect_used`, `panic`, `indexing_slicing`,
+  `arithmetic_side_effects`, `unreachable`, `exit`, and `allow_attributes_without_reason`.
+  `clippy.toml` relaxes the panicking lints in tests.
+  Every `#[allow]` or `#[expect]` needs a `reason = "..."`, and `#[expect]` is preferred.
   Use `anyhow` in the binary and typed `thiserror` errors in the library.
 - Python targets 3.9+, formatted and linted with ruff (line length 120) and type-checked with ty.
 - Format Go with `gofmt -s`.

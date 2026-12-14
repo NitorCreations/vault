@@ -1,7 +1,7 @@
 ---
 name: all-checks
 description: Run the complete applicable Nitor Vault verification suite, fix issues, and report remaining coverage gaps.
-argument-hint: "[all|rust|python-pyo3|go|java|java-2|java-cli|nodejs|tests] [check-only] [integration] [additional instructions]"
+argument-hint: "[all|rust|python-pyo3|go|java|java-2|java-cli|nodejs|tests] [check-only] [mutants] [integration] [additional instructions]"
 ---
 
 # Run all checks
@@ -21,7 +21,7 @@ State the selected scope, opt-in tiers, and mode before starting.
 Accept these scope selectors, case-insensitively:
 
 - `all`, or no scope: every client, the shell scripts, and the workflows.
-- `rust`: `rust/` and the root Cargo workspace.
+- `rust`: `rust/`, the root Cargo workspace, and the separate `fuzz/` workspace.
   Changes to `rust/` also check `python-pyo3/`, which builds on the Rust library.
 - `python-pyo3`: `python-pyo3/`, both its Rust extension crate and its Python package.
 - `go`: `go/`.
@@ -36,6 +36,10 @@ or a CLI flag used by `tests/` checks every client that implements it (see `AGEN
 
 Optional tier flags:
 
+- `mutants`: mutation testing with `./mutants.sh` (or `./mutants.sh --diff` for uncommitted changes),
+  which runs `cargo-mutants` on the files listed in `.cargo/mutants.toml`.
+  Report surviving mutants as test gaps with the file, line, and mutation.
+
 - `integration`: the cross-client integration tests in `.github/workflows/integration.yml`.
   They need AWS credentials for the CI vault stack, so do not run them locally against a real vault.
   Report them as not run, and list the workflow run to check when a pull request exists.
@@ -45,7 +49,8 @@ the `.github/workflows/` files, and the pre-commit configuration before running 
 The current scripts and workflows are authoritative if this checklist becomes stale.
 
 1. Record `git status --short`, the host OS and architecture, and the available toolchain versions
-   (`cargo`, `rustc`, `uv`, `go`, `java`, `mvn`, `node`, `pnpm`).
+   (`cargo`, `rustc`, the nightly toolchain, `cargo-fuzz`, `cargo-nextest`, `cargo-mutants`,
+   `uv`, `go`, `java`, `mvn`, `node`, `pnpm`).
    Preserve existing work.
    Do not stage, commit, or run destructive Git commands.
    Do not clean build directories unless a check requires it.
@@ -80,9 +85,15 @@ Run from the repository root:
 1. `cargo fmt --all --check` (or `cargo fmt --all` when fixing).
 2. `cargo clippy --workspace --all-targets --locked -- -Dwarnings`.
 3. `cargo build --locked --workspace`.
-4. `cargo test --locked --workspace`.
+4. `cargo test --locked --workspace`, which includes the property tests in `rust/tests/vault_property_tests.rs`.
    If the `python-pyo3` crate cannot link its tests on this host, run `cargo test --locked -p nitor-vault`
    and report the workspace test run as blocked.
+5. In `fuzz/`: `cargo fmt --check` (or `cargo fmt` when fixing), then `./fuzz.sh` from the repository root.
+   The script builds and runs every target for 30 seconds,
+   and skips fuzzing with a notice when the nightly toolchain or `cargo-fuzz` is missing.
+   Report that as blocked, not passed.
+   A crash leaves its input in `fuzz/artifacts/<target>/`.
+   Turn it into a unit test before fixing it.
 
 ## Python (`python-pyo3/`)
 

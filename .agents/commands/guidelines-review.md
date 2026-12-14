@@ -70,9 +70,10 @@ Do not stage, commit, clean build directories, or run destructive Git commands.
 ### Style, naming, and documentation
 
 - Follow `.editorconfig`, `rust/.rustfmt.toml`, and the ruff settings in `python-pyo3/pyproject.toml` (line length 120).
-- Respect the Rust Clippy configuration in `rust/Cargo.toml` and `python-pyo3/Cargo.toml`
-  (`pedantic` and `nursery` warnings, `unwrap_used` denied).
+- Respect the workspace lints in the root `Cargo.toml` and the test relaxations in `clippy.toml`
+  (`unsafe_code` forbidden, `pedantic`, `nursery`, and the panic-related restriction lints denied).
   Give every `#[allow]` or `#[expect]` a `reason = "..."` and prefer `#[expect]` for intentional exceptions.
+  Turn an `#[allow]` into an `#[expect]` when the lint fires, and remove it when it does not.
 - Use `anyhow` in binaries and typed `thiserror` errors in the Rust library.
 - Use descriptive full names instead of abbreviations or single-character variables, and avoid banner comments.
 - Check module docs, public item docstrings and `# Errors` sections, consistent struct-field and enum-variant docstrings,
@@ -109,6 +110,7 @@ A lightweight review is not an exemption from it.
 
 - **Rust edits**: `cargo fmt --all --check` (or `cargo fmt --all`),
   `cargo clippy --workspace --all-targets -- -Dwarnings`, and `cargo test --workspace` (or `-p nitor-vault`).
+- **Fuzz target edits**: `cargo fmt --check` and `cargo +nightly fuzz build` in `fuzz/`.
 - **Python edits**: `uv run ruff format --check .`, `uv run ruff check .`, and `uv run ty check` in `python-pyo3/`.
 - **Go edits**: `gofmt -s -l .` and `go build ./...` in `go/`.
 - **Node.js edits**: `pnpm build` in `nodejs/`.

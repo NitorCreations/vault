@@ -1,7 +1,7 @@
 ---
 description: Code organization, module boundaries, and file structure for Nitor Vault
 trigger: glob
-globs: rust/**, python-pyo3/**, go/**, java/**, java-2/**, java-cli/**, nodejs/**, tests/**, *.sh
+globs: rust/**, python-pyo3/**, go/**, java/**, java-2/**, java-cli/**, nodejs/**, tests/**, fuzz/**, *.sh
 paths:
   - "rust/**"
   - "python-pyo3/**"
@@ -11,6 +11,7 @@ paths:
   - "java-cli/**"
   - "nodejs/**"
   - "tests/**"
+  - "fuzz/**"
   - "*.sh"
 alwaysApply: false
 ---
@@ -28,9 +29,12 @@ Regenerate them with the repository scripts and package managers instead.
   with the bucket and KMS key from the vault CloudFormation stack outputs.
   Keep this format identical across clients, and see `AGENTS.md` for the full contract.
 - `rust/` holds the shared vault implementation as the `nitor_vault` library (`src/lib.rs`, `src/vault.rs`,
-  `src/value.rs`, `src/cloudformation.rs`, `src/template.rs`, `src/errors.rs`),
+  `src/crypto.rs`, `src/value.rs`, `src/cloudformation.rs`, `src/template.rs`, `src/errors.rs`),
   and the `vault` binary (`src/main.rs`, with arguments in `src/args.rs` and commands in `src/cli.rs`).
   Keep `main.rs` focused on startup and argument dispatch.
+- Keep logic that needs no AWS call, such as the AES-GCM encryption and metadata in `src/crypto.rs`,
+  object names, and value handling, in pure functions separate from the `Vault` methods that do the I/O,
+  so unit tests, property tests, fuzz targets, and mutation testing can reach it.
 - `python-pyo3/src/lib.rs` only exposes the Rust library to Python.
   Keep vault logic in `rust/`, and keep the Python CLI and `Vault` wrapper in `python-pyo3/python/n_vault/`
   in sync with the exported functions and the `nitor_vault_rs.pyi` stubs.
@@ -76,10 +80,17 @@ Declaration sorting is subordinate to correctness and lifetime or initialization
 ## Errors and lints
 
 - Use typed `thiserror` errors (`rust/src/errors.rs`) in the library and `anyhow` in the binary and the PyO3 module.
-- Respect the crate lints in `rust/Cargo.toml` and `python-pyo3/Cargo.toml`:
-  `unsafe_code` is forbidden, `unwrap_used` is denied, and Clippy `pedantic` and `nursery` warn,
-  with CI running Clippy with `-Dwarnings`.
-- Give every `#[allow]` or `#[expect]` a `reason = "..."` and prefer `#[expect]` for intentional exceptions.
+- Respect the workspace lints in the root `Cargo.toml`, which both crates inherit with `[lints] workspace = true`:
+  `unsafe_code` is forbidden, Clippy `pedantic` and `nursery` are denied,
+  and so are the restriction lints that rule out runtime panics and silent failures,
+  such as `unwrap_used`, `expect_used`, `panic`, `indexing_slicing`, `string_slice`, `arithmetic_side_effects`,
+  `unreachable`, `todo`, `exit`, and `allow_attributes_without_reason`.
+  `clippy.toml` relaxes `unwrap`, `expect`, `panic`, and indexing inside test code,
+  and integration test files in `rust/tests/` opt out of other lints with a file-level `#![expect(..., reason = "...")]`.
+- Use `.get()`, `checked_*` or `saturating_*` arithmetic, and `?` with a typed error instead of the denied constructs.
+  A `LazyLock` static that cannot work without its value may `expect` with an `#[expect(clippy::expect_used, reason = "...")]`.
+- Give every `#[allow]` or `#[expect]` a `reason = "..."` and prefer `#[expect]` for intentional exceptions,
+  so the attribute fails once it is no longer needed.
 - Use `clap` derive macros for the Rust CLI, and keep flags, aliases, and environment variables
   compatible with the other clients' CLIs.
 - Never include secret values or plaintext data keys in errors or log output.
@@ -96,6 +107,11 @@ Declaration sorting is subordinate to correctness and lifetime or initialization
 ## Tests
 
 - Keep Rust unit tests next to the code they exercise.
+- Property tests use `proptest` and live in `rust/tests/vault_property_tests.rs`,
+  or in a root-level `test_*_properties` module when they need private items.
+  Turn every shrunk failure into an example unit test in the owning module.
+- Fuzz targets live in `fuzz/fuzz_targets/`, a separate nightly workspace. See `fuzz/README.md`.
+- Mutation testing uses `cargo-mutants` with `.cargo/mutants.toml`, run through `./mutants.sh`.
 - Never nest modules inside test modules.
   Every test module is a separate root-level `#[cfg(test)]` module, and none is wrapped in a parent `mod tests`.
 - Tests never access a real AWS account or vault stack.

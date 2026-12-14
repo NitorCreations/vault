@@ -53,6 +53,11 @@ If the arguments line still shows a literal `$ARGUMENTS` placeholder, use the te
 - Confirm those tests fail against the existing behavior,
   then verify they pass after the fix to demonstrate the resolution and prevent future regressions.
 - Follow the testing conventions in `AGENTS.md` and `.agents/rules/code-organization.md`.
+- For Rust changes to pure logic, such as the encryption, metadata, value handling, or object names,
+  plan property tests in `rust/tests/vault_property_tests.rs` alongside the example tests,
+  extend or add a fuzz target in `fuzz/fuzz_targets/` when the code reads stored or user supplied data,
+  and run `./mutants.sh --diff` to find changed lines that no test checks.
+  Keep such logic in functions that need no AWS call, so these tests can reach it.
 - Do not plan implementation-specific expected values or widened tolerances to make divergent results pass.
   When a fix changes fixtures or expected output, regenerate only the affected entries.
 
@@ -74,7 +79,8 @@ rather than deferring cleanup to the end:
 - **Structure and boundaries**: keep vault logic in the `rust/` library and the CLI in `main.rs` and `cli.rs`,
   keep each other client self-contained, and follow `.agents/rules/code-organization.md`,
   including the Rust item order.
-- **Style and APIs**: respect the Clippy `pedantic` and `nursery` lints with `unwrap_used` denied,
+- **Style and APIs**: respect the workspace Clippy lints in the root `Cargo.toml`,
+  which deny `pedantic`, `nursery`, and the panic-related restriction lints such as `unwrap_used` and `indexing_slicing`,
   typed `thiserror` errors in the library, and compatible CLI flags and environment variables across clients.
 - **Security**: never log secrets or plaintext data keys, and never run tests against a real vault stack.
 - **Docs, comments, and config**: current-state comments, semantic line breaks,
